@@ -123,11 +123,10 @@ static void fixture_reset(fixture *f) {
   reset_log();
 }
 
-/* Two consecutive wake windows (the firmware requires 2). The wake event is
- * emitted on the second one, at `t_end`. */
+/* One gated wake window (the firmware accepts a single window). The wake event
+ * is emitted at `t_end`. */
 static void trigger_wake(ultron_sm *sm, float *scores, uint32_t t_end) {
   wake_scores(scores, ULTRON_NUM_CLASSES, 0.99f);
-  ultron_sm_update(sm, scores, t_end - 2500, t_end - 500);
   ultron_sm_update(sm, scores, t_end - 2000, t_end);
 }
 
@@ -149,7 +148,6 @@ static void scenario_silence(fixture *f) {
 static void scenario_wake(fixture *f) {
   fixture_reset(f);
   wake_scores(f->scores, ULTRON_NUM_CLASSES, 0.99f);
-  ultron_sm_update(&f->sm, f->scores, 9845, 11845);
   ultron_sm_update(&f->sm, f->scores, 10345, 12345);
   CHECK(g_n_lines == 1, "one WAKE line expected");
   CHECK_LINE(0, "EVT WAKE conf=0.99 t_ms=12345");

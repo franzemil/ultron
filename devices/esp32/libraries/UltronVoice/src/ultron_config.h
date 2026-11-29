@@ -9,8 +9,8 @@
  *
  * CI guard: tests/test_esp32_config.py re-renders and fails on drift.
  *
- * config sha256 : 05422d46c18f6b7220f4b4decb8c6d812e53360ba4dad5afbf567927d4afb7c7
- * library version: 0.2.19  (library.properties, bumped by gen_esp32_library.py)
+ * config sha256 : 2c6eadaa98cb06ef0b10865b98043ef58466a77ba25c42d4d325357eec8cccbb
+ * library version: 0.2.21  (library.properties, bumped by gen_esp32_library.py)
  * class order   : wake noise lm lb la gd gi
  * order source  : build/labels.json (export artifact)
  * window        : 5.0 s
@@ -19,8 +19,8 @@
 #ifndef ULTRON_CONFIG_H
 #define ULTRON_CONFIG_H
 
-#define ULTRON_CONFIG_SHA256 "05422d46c18f6b7220f4b4decb8c6d812e53360ba4dad5afbf567927d4afb7c7"
-#define ULTRON_LIBRARY_VERSION "0.2.19"
+#define ULTRON_CONFIG_SHA256 "2c6eadaa98cb06ef0b10865b98043ef58466a77ba25c42d4d325357eec8cccbb"
+#define ULTRON_LIBRARY_VERSION "0.2.21"
 #define ULTRON_CLASS_ORDER_SOURCE "build/labels.json (export artifact)"
 
 /* Frozen class order — the model's output index mapping (spec 002 TD-012). */
@@ -30,8 +30,8 @@ static const char *const ULTRON_CLASS_NAMES[ULTRON_NUM_CLASSES] = {"wake", "nois
 /* Wake stage (FR-001: wake >= threshold + margin). */
 #define ULTRON_WAKE_CLASS 0
 #define ULTRON_NOISE_CLASS 1
-#define ULTRON_WAKE_THRESHOLD 0.9f
-#define ULTRON_WAKE_MARGIN 0.2f
+#define ULTRON_WAKE_THRESHOLD 0.5f
+#define ULTRON_WAKE_MARGIN 0.1f
 
 /* Command window (FR-002 / FR-004): 5 s, milliseconds on device. */
 #define ULTRON_WINDOW_MS 5000u

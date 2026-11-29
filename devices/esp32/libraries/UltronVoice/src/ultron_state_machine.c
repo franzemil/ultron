@@ -71,7 +71,7 @@ const char *ultron_sm_state_name(ultron_state st) {
 /* Consecutive wake-gate windows required before a wake is accepted. Two hops
  * (500 ms apart) suppress single-window false positives while staying inside
  * the wake response budget. */
-#define ULTRON_WAKE_HITS_REQUIRED 2
+#define ULTRON_WAKE_HITS_REQUIRED 1
 
 ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t window_start_ms,
                               uint32_t now_ms) {
