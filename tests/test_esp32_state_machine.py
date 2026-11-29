@@ -95,8 +95,8 @@ def test_scenario_named(sm_output: str, scenario: str):
 
 def test_contract_lines_are_exact(sm_output: str):
     """The design.md event contract, verbatim (design → "Event contract")."""
-    assert "EVT WAKE conf=0.94 t_ms=12345" in sm_output
-    assert "EVT CMD id=lb conf=0.91 t_ms=5000" in sm_output
+    assert "EVT WAKE conf=0.99 t_ms=12345" in sm_output
+    assert "EVT CMD id=lb conf=0.99 t_ms=5000" in sm_output
     assert "EVT TIMEOUT t_ms=7500" in sm_output
     assert "EVT ERROR code=MIC_INIT_FAILED" in sm_output
 

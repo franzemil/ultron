@@ -62,6 +62,20 @@ def test_label_slug_rule():
     assert not LABEL_RE.match("1la")
 
 
+def test_inspect_flags_constant_and_silent(tmp_path, capsys):
+    from ultron.dataset import inspect_wavs
+
+    write_wav(tmp_path / "constant.wav", np.full(1600, -30935, dtype=np.int16))
+    write_wav(tmp_path / "silent.wav", np.zeros(1600, dtype=np.int16))
+    write_wav(tmp_path / "tone.wav", (np.sin(np.linspace(0, 40, 1600)) * 8000).astype(np.int16))
+
+    assert inspect_wavs(tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "CONSTANT" in out
+    assert "SILENT" in out
+    assert "1/3 clip(s) OK" in out
+
+
 def test_registry_validates():
     ok, errors = validate_registry("model/registry.json")
     assert ok, errors

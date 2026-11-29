@@ -24,6 +24,8 @@ class FakeStream:
         self.writes.append(data.decode() if isinstance(data, bytes) else data)
 
     def readline(self, timeout: float = 5) -> str:
+        if not self.lines:
+            raise DeviceError("timeout (fake serial exhausted)")
         return self.lines.pop(0)
 
     def read_exact(self, n: int, timeout: float = 5) -> bytes:
@@ -68,3 +70,28 @@ def test_handshake_refused(tmp_path: Path) -> None:
     stream = FakeStream(lines=["ERR ARGS"], payloads=[])
     with pytest.raises(DeviceError, match="did not accept BATCH"):
         read_batch(stream, "wake", 1, 0.5, tmp_path)
+
+
+def test_boot_noise_before_ready_is_ignored(tmp_path: Path) -> None:
+    one = pcm(0.5)
+    stream = FakeStream(
+        lines=["ESP-ROM:esp32s3-20210327", "rst:0x1 (POWERON)", "READY", "CLIP 1 16000", "DONE 1"],
+        payloads=[one],
+    )
+    assert read_batch(stream, "wake", 1, 0.5, tmp_path) == 1
+
+
+def test_voice_firmware_is_named(tmp_path: Path) -> None:
+    line = "DBG pred=noise conf=0.9 state=WAKE_LISTEN t_ms=1 infer_ms=9 win_ms=180"
+    stream = FakeStream(lines=[line] * 6, payloads=[])
+    with pytest.raises(DeviceError, match="ultron_voice"):
+        read_batch(stream, "wake", 1, 0.5, tmp_path)
+
+
+def test_one_stale_voice_line_does_not_block_a_real_device(tmp_path: Path) -> None:
+    one = pcm(0.5)
+    stream = FakeStream(
+        lines=["WAKE_LISTEN t_ms=1", "READY", "CLIP 1 16000", "DONE 1"],
+        payloads=[one],
+    )
+    assert read_batch(stream, "wake", 1, 0.5, tmp_path) == 1

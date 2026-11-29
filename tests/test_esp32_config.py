@@ -73,8 +73,8 @@ def test_window_and_wake_gate_come_from_thresholds_json():
     text = read_config()
     window_ms = int(round(float(thresholds["window_s"]) * 1000))
     assert f"#define ULTRON_WINDOW_MS {window_ms}u" in text
-    assert f"#define ULTRON_WAKE_THRESHOLD {thresholds['wake']:.1f}f" in text
-    assert f"#define ULTRON_WAKE_MARGIN {thresholds['margin_wake']:.1f}f" in text
+    assert f"#define ULTRON_WAKE_THRESHOLD {thresholds['wake']:g}f" in text
+    assert f"#define ULTRON_WAKE_MARGIN {thresholds['margin_wake']:g}f" in text
 
 
 def test_every_trained_command_is_in_the_header():
@@ -82,7 +82,7 @@ def test_every_trained_command_is_in_the_header():
     text = read_config()
     for cmd_id, gate in thresholds["commands"].items():
         assert f'"{cmd_id}"' in text
-        assert f"{gate['threshold']:.1f}f" in text
+        assert f"{gate['threshold']:g}f" in text
     assert f"#define ULTRON_NUM_COMMANDS {len(thresholds['commands'])}" in text
 
 

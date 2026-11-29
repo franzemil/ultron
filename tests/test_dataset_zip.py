@@ -104,6 +104,19 @@ def test_import_fails_on_missing_zip(tmp_path):
     assert exc.value.code == 1
 
 
+def test_import_strips_dataset_root_when_dest_is_dataset(tmp_path):
+    ds = tmp_path / "dataset"
+    _make_wav(str(ds / "originals" / "lb" / "lb_local_01.wav"))
+    out = str(tmp_path / "e.zip")
+    export_zip(path=str(ds), out=out)
+
+    dest = tmp_path / "restored" / "dataset"
+    _, imported = import_zip(out, dest=str(dest))
+    assert imported == 1
+    assert (dest / "originals" / "lb" / "lb_local_01.wav").is_file()
+    assert not (dest / "dataset").exists()
+
+
 def test_import_skips_path_traversal(tmp_path):
     """Zip entries with .. are ignored (zip-slip guard)."""
     out = str(tmp_path / "evil.zip")

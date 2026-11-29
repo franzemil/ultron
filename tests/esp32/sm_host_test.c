@@ -74,6 +74,12 @@ static void quiet_scores(float *scores, int n) {
   scores[ULTRON_NOISE_CLASS] = 0.90f;
 }
 
+/* A window dominated by wake with a flat low background. */
+static void wake_scores(float *scores, int n, float conf) {
+  for (int i = 0; i < n; i++) scores[i] = 0.01f;
+  scores[ULTRON_WAKE_CLASS] = conf;
+}
+
 /* A window dominated by one command class with a flat low background. */
 static void command_scores(float *scores, int n, int class_index, float conf) {
   for (int i = 0; i < n; i++) scores[i] = 0.01f;
@@ -85,6 +91,20 @@ static int class_of(const char *id) {
     if (strcmp(ULTRON_COMMANDS[i].id, id) == 0) return ULTRON_COMMANDS[i].class_index;
   }
   return -1;
+}
+
+static float gate_threshold(int class_index) {
+  for (int i = 0; i < ULTRON_NUM_COMMANDS; i++) {
+    if (ULTRON_COMMANDS[i].class_index == class_index) return ULTRON_COMMANDS[i].threshold;
+  }
+  return 1.0f;
+}
+
+static float gate_margin(int class_index) {
+  for (int i = 0; i < ULTRON_NUM_COMMANDS; i++) {
+    if (ULTRON_COMMANDS[i].class_index == class_index) return ULTRON_COMMANDS[i].margin;
+  }
+  return 1.0f;
 }
 
 /* ── fixture ─────────────────────────────────────────────────────────────── */
@@ -101,6 +121,14 @@ static void fixture_reset(fixture *f) {
   ultron_config_sm(&f->cfg, f->gates);
   ultron_sm_init(&f->sm, &f->cfg, sink, NULL);
   reset_log();
+}
+
+/* Two consecutive wake windows (the firmware requires 2). The wake event is
+ * emitted on the second one, at `t_end`. */
+static void trigger_wake(ultron_sm *sm, float *scores, uint32_t t_end) {
+  wake_scores(scores, ULTRON_NUM_CLASSES, 0.99f);
+  ultron_sm_update(sm, scores, t_end - 2500, t_end - 500);
+  ultron_sm_update(sm, scores, t_end - 2000, t_end);
 }
 
 /* ── scenarios ───────────────────────────────────────────────────────────── */
@@ -120,24 +148,24 @@ static void scenario_silence(fixture *f) {
 /* 2. FR-001 / FR-008 — wake acceptance and the exact contract line. */
 static void scenario_wake(fixture *f) {
   fixture_reset(f);
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
+  wake_scores(f->scores, ULTRON_NUM_CLASSES, 0.99f);
+  ultron_sm_update(&f->sm, f->scores, 9845, 11845);
   ultron_sm_update(&f->sm, f->scores, 10345, 12345);
   CHECK(g_n_lines == 1, "one WAKE line expected");
-  CHECK_LINE(0, "EVT WAKE conf=0.94 t_ms=12345");
+  CHECK_LINE(0, "EVT WAKE conf=0.99 t_ms=12345");
   CHECK(f->sm.state == ULTRON_SM_LISTENING,
         "console-only build (no clip) must be LISTENING right after the wake");
   CHECK(f->sm.window_start_ms == 12345, "command window starts at acceptance");
   printf("OK wake\n");
 }
 
-/* 2b. below the wake gate (threshold + margin) nothing happens. */
+/* 2b. below the wake threshold (0.80) nothing happens. */
 static void scenario_wake_below_gate(fixture *f) {
   fixture_reset(f);
   quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.85f; /* 0.80 + 0.10 gate → below */
+  f->scores[ULTRON_WAKE_CLASS] = ULTRON_WAKE_THRESHOLD - 0.02f;
   ultron_sm_update(&f->sm, f->scores, 500, 2500);
-  CHECK(g_n_lines == 0, "0.85 wake must stay below the 0.90 gate");
+  CHECK(g_n_lines == 0, "a score below the wake threshold must stay silent");
   CHECK(f->sm.state == ULTRON_SM_WAKE_LISTEN, "state must stay WAKE_LISTEN");
   printf("OK wake_below_gate\n");
 }
@@ -157,58 +185,52 @@ static void scenario_command_without_wake(fixture *f) {
 /* 4. FR-003 / FR-008 — command acceptance inside the window. */
 static void scenario_command(fixture *f) {
   fixture_reset(f);
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
-  ultron_sm_update(&f->sm, f->scores, 500, 2500); /* WAKE */
+  trigger_wake(&f->sm, f->scores, 2500); /* WAKE */
   reset_log();
 
-  command_scores(f->scores, ULTRON_NUM_CLASSES, class_of("lb"), 0.91f);
+  command_scores(f->scores, ULTRON_NUM_CLASSES, class_of("lb"), 0.99f);
   ultron_sm_update(&f->sm, f->scores, 3000, 5000);
   CHECK(g_n_lines == 1, "one CMD line expected");
-  CHECK_LINE(0, "EVT CMD id=lb conf=0.91 t_ms=5000");
+  CHECK_LINE(0, "EVT CMD id=lb conf=0.99 t_ms=5000");
   CHECK(f->sm.state == ULTRON_SM_WAKE_LISTEN, "CMD returns to wake-listening");
   printf("OK command\n");
 }
 
-/* 4b. threshold gate: 0.88 < 0.80 + 0.10. */
+/* 4b. below the configured command threshold. */
 static void scenario_command_below_threshold(fixture *f) {
   fixture_reset(f);
   int lb = class_of("lb");
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
-  ultron_sm_update(&f->sm, f->scores, 500, 2500);
+  trigger_wake(&f->sm, f->scores, 2500);
   reset_log();
 
-  command_scores(f->scores, ULTRON_NUM_CLASSES, lb, 0.88f);
+  const float below = gate_threshold(lb) - 0.02f;
+  command_scores(f->scores, ULTRON_NUM_CLASSES, lb, below);
   ultron_sm_update(&f->sm, f->scores, 3000, 5000);
-  CHECK(g_n_lines == 0, "0.88 must not pass the 0.90 threshold gate");
+  CHECK(g_n_lines == 0, "a score below the threshold must not fire");
   CHECK(f->sm.state == ULTRON_SM_LISTENING, "must stay in the command window");
   printf("OK command_below_threshold\n");
 }
 
-/* 4c. margin gate: 0.92 wins, but only 0.04 ahead of the runner-up (< 0.10). */
+/* 4c. margin gate: winner is high but does not lead the runner-up enough. */
 static void scenario_command_below_margin(fixture *f) {
   fixture_reset(f);
   int lb = class_of("lb");
   int other = (lb == 0) ? 1 : 0; /* any class that is not lb */
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
-  ultron_sm_update(&f->sm, f->scores, 500, 2500);
+  trigger_wake(&f->sm, f->scores, 2500);
   reset_log();
 
-  command_scores(f->scores, ULTRON_NUM_CLASSES, lb, 0.92f);
-  f->scores[other] = 0.88f;
+  const float lead = gate_margin(lb);
+  command_scores(f->scores, ULTRON_NUM_CLASSES, lb, 0.99f);
+  f->scores[other] = 0.99f - lead / 2.0f;
   ultron_sm_update(&f->sm, f->scores, 3000, 5000);
-  CHECK(g_n_lines == 0, "0.92 vs 0.88 is below the 0.10 margin");
+  CHECK(g_n_lines == 0, "a lead below the configured margin must not fire");
   printf("OK command_below_margin\n");
 }
 
 /* 5. FR-004 — 5 s without a command emits TIMEOUT and returns to wake. */
 static void scenario_timeout(fixture *f) {
   fixture_reset(f);
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
-  ultron_sm_update(&f->sm, f->scores, 500, 2500); /* WAKE at 2500 */
+  trigger_wake(&f->sm, f->scores, 2500); /* WAKE at 2500 */
   reset_log();
 
   quiet_scores(f->scores, ULTRON_NUM_CLASSES);
@@ -224,22 +246,20 @@ static void scenario_timeout(fixture *f) {
 /* 6. Q-005 — a wake inside the window refreshes the timer exactly once. */
 static void scenario_refresh_once(fixture *f) {
   fixture_reset(f);
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
-  ultron_sm_update(&f->sm, f->scores, 500, 2500); /* WAKE; window starts at 2500 */
+  trigger_wake(&f->sm, f->scores, 2500); /* WAKE; window starts at 2500 */
   reset_log();
 
   quiet_scores(f->scores, ULTRON_NUM_CLASSES);
   for (uint32_t t = 3000; t <= 4000; t += 500) {
     ultron_sm_update(&f->sm, f->scores, t - 2000, t);
   }
-  f->scores[ULTRON_WAKE_CLASS] = 0.93f;
+  wake_scores(f->scores, ULTRON_NUM_CLASSES, 0.98f);
   ultron_sm_update(&f->sm, f->scores, 4500, 4500); /* refresh → window starts at 4500 */
   CHECK(g_n_lines == 0, "a refresh inside the window emits nothing");
 
   quiet_scores(f->scores, ULTRON_NUM_CLASSES);
   /* second wake at 9000 must NOT refresh again (Q-005: max once) */
-  f->scores[ULTRON_WAKE_CLASS] = 0.93f;
+  wake_scores(f->scores, ULTRON_NUM_CLASSES, 0.98f);
   ultron_sm_update(&f->sm, f->scores, 7000, 9000);
   CHECK(g_n_lines == 0, "second refresh must be ignored");
 
