@@ -1,18 +1,14 @@
 /*
- * UltronVoice — implementation (spec 003-can-act T12 core, audio-feedback hooks for T14).
+ * UltronVoice — implementation (v1, spec 007).
  *
- * This file is the old `ultron_voice.ino` body, unchanged in behaviour, lifted into
- * a library so a sketch only contains application logic. Console output format is
- * deliberately identical to the pre-library firmware (same `DBG …` / `EVT …`
- * lines) so existing logs, docs and the spec-004 bench keep working.
+ * Console output format is deliberately stable (`DBG …` / `EVT …` lines) so
+ * logs and host tests keep working across refactors.
  */
 
 #include "UltronVoice.h"
 
 #include <stdio.h>
 #include <string.h>
-
-#include "ultron_selftest.h"
 
 namespace {
 constexpr size_t kChunkSamples = 1600;  /* 100 ms @ 16 kHz */
@@ -30,16 +26,6 @@ void UltronVoice::emit(const ultron_event *evt) {
   char line[96];
   if (ultron_sm_format_event(evt, line, sizeof(line)) > 0) {
     console_->println(line);
-  }
-  /* Feedback timing hooks (T14). Arming here — inside the event sink, before
-   * ultron_sm_update() returns — is what makes CONFIRMING last exactly as long as
-   * the clip and the 5 s command window start at its end (FR-019 / NFR-010). For
-   * a CMD the "comando" interval makes the overlapping windows non-deciding
-   * (FR-037). The application plays the audio; the library owns the timing. */
-  if (evt->type == ULTRON_EVT_WAKE && options_.wakeClipMs > 0) {
-    ultron_sm_playback_start(&sm_, evt->t_ms, options_.wakeClipMs);
-  } else if (evt->type == ULTRON_EVT_CMD && options_.commandClipMs > 0) {
-    ultron_sm_playback_start(&sm_, evt->t_ms, options_.commandClipMs);
   }
   /* Only the newest event matters: the state machine emits at most one per
    * window, and the application polls immediately after each window. */
@@ -88,9 +74,6 @@ void UltronVoice::printBootBanner() {
              (double)ULTRON_COMMANDS[i].threshold, (double)ULTRON_COMMANDS[i].margin,
              ULTRON_COMMANDS[i].behavior);
     console_->println(line);
-  }
-  if (options_.selftest) {
-    console_->println("DBG selftest=1 scores=scripted evt_lines=real NOT_RECOGNITION");
   }
 }
 
@@ -201,23 +184,7 @@ void UltronVoice::classify() {
     console_->println(line);
   }
 
-  const float *decision = scores_;
-  if (options_.selftest) {
-    const bool running = selftest::scores_for(scripted_window_, scripted_scores_);
-    scripted_window_++;
-    decision = scripted_scores_;
-    ultron_sm_update(&sm_, decision, now - kWindowMs, now);
-    if (!running && has_pending_ && pending_.type == Type::Timeout) {
-      char done[64];
-      snprintf(done, sizeof(done), "DBG selftest=done windows=%lu",
-               (unsigned long)scripted_window_);
-      console_->println(done);
-      options_.selftest = false; /* one scripted run, then real scores (if any) */
-    }
-    return;
-  }
-
-  ultron_sm_update(&sm_, decision, now - kWindowMs, now);
+  ultron_sm_update(&sm_, scores_, now - kWindowMs, now);
 }
 
 /* ── loop ────────────────────────────────────────────────────────────────── */

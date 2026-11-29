@@ -277,7 +277,8 @@ def test_cli_export_help():
 
     result = CliRunner().invoke(app, ["export", "--help"])
     assert result.exit_code == 0
-    assert "tflite" in result.output
+    assert "int8" in result.output
+    assert "UltronVoice" in result.output
 
 
 def test_cli_export_missing_files_fail_cleanly(tmp_path):
@@ -290,7 +291,6 @@ def test_cli_export_missing_files_fail_cleanly(tmp_path):
         app,
         [
             "export",
-            "tflite",
             "--checkpoint",
             str(tmp_path / "nope.pt"),
             "--features",
@@ -316,7 +316,7 @@ def test_cli_export_gate_failure_exits_one(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(cli_export, "run_export", _failing_run_export)
-    result = CliRunner().invoke(app, ["export", "tflite"])
+    result = CliRunner().invoke(app, ["export"])
     assert result.exit_code == 1
     assert "parity gate FAILED" in result.output
     assert "parity_report.md" in result.output
@@ -339,7 +339,6 @@ def test_cli_export_deps_missing_exit_three(tmp_path, monkeypatch):
         app,
         [
             "export",
-            "tflite",
             "--checkpoint",
             str(tmp_path / "checkpoint.pt"),
             "--features",
@@ -382,6 +381,7 @@ def stub_library_refresh(monkeypatch):
     return calls
 
 
+@requires_conversion
 def test_cli_export_tflite_end_to_end(tmp_path, stub_library_refresh):
     """`ultron export tflite` on a T8-format checkpoint + T7-format archive."""
     import torch
@@ -403,7 +403,6 @@ def test_cli_export_tflite_end_to_end(tmp_path, stub_library_refresh):
         app,
         [
             "export",
-            "tflite",
             "--checkpoint",
             str(checkpoint),
             "--features",
@@ -487,18 +486,18 @@ def test_export_gold_path_trained_model(tmp_path, stub_library_refresh):
                 w.writeframes(tone(seeds[label] + 100 + i).tobytes())
 
     build = tmp_path / "build"
-    feats = runner.invoke(app, ["features", "--dataset", str(dataset), "--out", str(build / "features.npz")])
-    assert feats.exit_code == 0, feats.output
-
     trained = runner.invoke(
         app,
         [
-            "train", "run",
-            "--archive", str(build / "features.npz"),
-            "--holdout", str(dataset),
+            "train",
+            "--dataset", str(dataset),
+            "--epochs", "2",
             "--out-checkpoint", str(build / "checkpoint.pt"),
-            "--epochs", "3",
-            "--min-originals", "0",
+            "--archive-out", str(build / "features.npz"),
+            "--out-report", str(build / "train_report.json"),
+            "--out-holdout-md", str(build / "holdout_report.md"),
+            "--thresholds-out", str(build / "thresholds.json"),
+            "--sweep-report", str(build / "sweep_report.json"),
         ],
     )
     assert trained.exit_code == 0, trained.output
@@ -506,7 +505,7 @@ def test_export_gold_path_trained_model(tmp_path, stub_library_refresh):
     exported = runner.invoke(
         app,
         [
-            "export", "tflite",
+            "export",
             "--checkpoint", str(build / "checkpoint.pt"),
             "--features", str(build / "features.npz"),
             "--out", str(build),

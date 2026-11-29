@@ -15,8 +15,10 @@
  *   4. command acceptance, margin and threshold gates             [FR-003, FR-008]
  *   5. 5 s timeout                                               [FR-004]
  *   6. one-time timer refresh on a wake inside the window         [Q-005]
- *   7. playback-overlap windows never decide                      [FR-019, FR-037]
- *   8. the command window starts at playback end                  [FR-019, NFR-010]
+ *   7. fail-fast error line
+ *
+ * v1 has no audio playback, so there is no CONFIRMING state and no
+ * playback-overlap discard (spec 007).
  *
  * Build/run (this is what the pytest wrapper does):
  *   cc -std=c99 -Wall -Wextra -I devices/esp32/libraries/UltronVoice/src \
@@ -32,16 +34,9 @@
 static int g_failures = 0;
 static char g_lines[16][96];
 static int g_n_lines = 0;
-static ultron_sm *g_sm_for_sink = NULL;
-static uint32_t g_wake_clip_ms = 0; /* >0: arm a clip on every WAKE, like T14 does */
 
 static void sink(const ultron_event *evt, void *user) {
   (void)user;
-  /* Feedback layer contract (state_machine.h): arm the clip synchronously on the
-   * WAKE edge, before ultron_sm_update() returns. This is exactly T14's wiring. */
-  if (evt->type == ULTRON_EVT_WAKE && g_wake_clip_ms > 0 && g_sm_for_sink != NULL) {
-    ultron_sm_playback_start(g_sm_for_sink, evt->t_ms, g_wake_clip_ms);
-  }
   char buf[96];
   if (ultron_sm_format_event(evt, buf, sizeof(buf)) == 0) return;
   printf("%s\n", buf);
@@ -258,58 +253,6 @@ static void scenario_refresh_once(fixture *f) {
   printf("OK refresh_once\n");
 }
 
-/* 7. FR-019 / FR-037 — a window that heard the device's own clip never decides. */
-static void scenario_playback_overlap(fixture *f) {
-  fixture_reset(f);
-  /* Arm a 500 ms clip that plays 1000..1500 ms after boot (T14's "Escuchando"). */
-  ultron_sm_playback_start(&f->sm, 1000, 500);
-
-  /* Window captured 800..1500 — fully overlapping the clip, wake score 0.95. */
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.95f;
-  ultron_sm_update(&f->sm, f->scores, 800, 1500);
-  CHECK(g_n_lines == 0, "a window overlapping playback must not emit WAKE");
-  CHECK(f->sm.windows_discarded == 1, "the discarded window must be counted");
-
-  /* A later window (1600..2000) is clean and may decide. */
-  ultron_sm_update(&f->sm, f->scores, 1600, 2000);
-  CHECK(g_n_lines == 1, "a clean window after playback decides normally");
-  CHECK_LINE(0, "EVT WAKE conf=0.95 t_ms=2000");
-  printf("OK playback_overlap\n");
-}
-
-/* 8. FR-019 / NFR-010 — with a clip in CONFIRMING, the 5 s window starts at
- * playback end and the overlapping windows decide nothing. */
-static void scenario_window_starts_at_playback_end(fixture *f) {
-  /* T14's sequence: the WAKE sink arms a 500 ms "Escuchando" clip at 5000..5500. */
-  fixture_reset(f);
-  g_sm_for_sink = &f->sm;
-  g_wake_clip_ms = 500;
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  f->scores[ULTRON_WAKE_CLASS] = 0.94f;
-  ultron_sm_update(&f->sm, f->scores, 3000, 5000);
-  g_wake_clip_ms = 0;
-  g_sm_for_sink = NULL;
-  CHECK(f->sm.state == ULTRON_SM_CONFIRMING, "an armed clip must hold CONFIRMING");
-  reset_log();
-
-  quiet_scores(f->scores, ULTRON_NUM_CLASSES);
-  ultron_sm_update(&f->sm, f->scores, 3500, 5500); /* clip ends here → LISTENING */
-  CHECK(f->sm.state == ULTRON_SM_LISTENING, "clip end switches to LISTENING");
-  CHECK(f->sm.windows_discarded == 1, "the window spanning the clip is discarded");
-  ultron_sm_update(&f->sm, f->scores, 4000, 6000); /* still overlapping → discarded */
-  CHECK(f->sm.windows_discarded == 2, "later overlapping windows stay discarded");
-  CHECK(f->sm.window_start_ms == 5500, "command window starts at playback end");
-
-  /* 5 s from 5500 → TIMEOUT at 10500 (not 10000 from the acceptance edge). */
-  for (uint32_t t = 6500; t <= 11000; t += 500) {
-    ultron_sm_update(&f->sm, f->scores, t - 2000, t);
-  }
-  CHECK(g_n_lines == 1, "exactly one TIMEOUT expected");
-  CHECK_LINE(0, "EVT TIMEOUT t_ms=10500");
-  printf("OK window_starts_at_playback_end\n");
-}
-
 /* 9. fail-fast error line (boot failures use the same formatter). */
 static void scenario_error_line(fixture *f) {
   fixture_reset(f);
@@ -341,8 +284,6 @@ int main(void) {
   scenario_command_below_margin(&f);
   scenario_timeout(&f);
   scenario_refresh_once(&f);
-  scenario_playback_overlap(&f);
-  scenario_window_starts_at_playback_end(&f);
   scenario_error_line(&f);
 
   if (g_failures == 0) {

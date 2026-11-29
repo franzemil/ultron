@@ -1,9 +1,8 @@
 /*
- * state_machine — implementation (spec 003-can-act, design.md → "State machine").
+ * state_machine — implementation (v1, spec 007).
  *
  * Pure C99. No Arduino, no allocation, no I/O: the caller owns the clock, the
- * scores and the event sink. See state_machine.h for the transition table and
- * requirement mapping.
+ * scores and the event sink. See state_machine.h for the transition table.
  */
 
 #include "ultron_state_machine.h"
@@ -28,19 +27,6 @@ static const ultron_cmd_gate *gate_for_class(const ultron_sm_config *cfg, int cl
   return NULL;
 }
 
-/* FR-019 / FR-037: does [window_start_ms, now_ms] intersect the playback
- * interval [playback_start, playback_end)? If yes the window's frames heard the
- * device's own clip and must not decide anything.
- *
- * The interval outlives the clip on purpose: a 2 s window captured while the
- * clip played keeps overlapping it for up to 2 s after playback ends, and it
- * must stay discarded for as long as it overlaps. */
-static bool window_overlaps_playback(const ultron_sm *sm, uint32_t window_start_ms,
-                                     uint32_t now_ms) {
-  if (!sm->playback_interval_valid) return false;
-  return window_start_ms < sm->playback_end_ms && now_ms > sm->playback_start_ms;
-}
-
 static void emit(ultron_sm *sm, ultron_event *evt) {
   if (sm->emit != NULL) sm->emit(evt, sm->emit_user);
 }
@@ -54,16 +40,6 @@ static void emit_timeout(ultron_sm *sm, uint32_t now_ms) {
   sm->state = ULTRON_SM_WAKE_LISTEN;
 }
 
-/* Leave CONFIRMING once the feedback clip (if any) has finished; the 5 s
- * command window starts when playback ends (FR-019 / NFR-010). */
-static void finish_confirming(ultron_sm *sm, uint32_t now_ms) {
-  const uint32_t timer_origin = sm->playback_interval_valid ? sm->playback_end_ms : now_ms;
-  sm->state = ULTRON_SM_LISTENING;
-  sm->window_start_ms = timer_origin;
-  sm->window_refreshed = false;
-  sm->playback_active = false; /* the interval survives in start/end for FR-019 */
-}
-
 /* ── public API ──────────────────────────────────────────────────────────── */
 
 void ultron_sm_init(ultron_sm *sm, const ultron_sm_config *cfg, ultron_emit_fn emit_fn,
@@ -73,19 +49,6 @@ void ultron_sm_init(ultron_sm *sm, const ultron_sm_config *cfg, ultron_emit_fn e
   sm->emit = emit_fn;
   sm->emit_user = user;
   sm->state = ULTRON_SM_WAKE_LISTEN;
-}
-
-void ultron_sm_playback_start(ultron_sm *sm, uint32_t now_ms, uint32_t duration_ms) {
-  sm->playback_active = true;
-  sm->playback_interval_valid = true;
-  sm->playback_start_ms = now_ms;
-  sm->playback_end_ms = now_ms + duration_ms;
-}
-
-void ultron_sm_playback_end(ultron_sm *sm, uint32_t now_ms) {
-  if (!sm->playback_active) return;
-  sm->playback_end_ms = now_ms;
-  if (now_ms >= sm->playback_start_ms) sm->playback_active = false;
 }
 
 void ultron_sm_emit_error(ultron_sm *sm, const char *code) {
@@ -99,7 +62,6 @@ void ultron_sm_emit_error(ultron_sm *sm, const char *code) {
 const char *ultron_sm_state_name(ultron_state st) {
   switch (st) {
     case ULTRON_SM_WAKE_LISTEN: return "WAKE_LISTEN";
-    case ULTRON_SM_CONFIRMING: return "CONFIRMING";
     case ULTRON_SM_LISTENING: return "LISTENING";
   }
   return "?";
@@ -107,40 +69,16 @@ const char *ultron_sm_state_name(ultron_state st) {
 
 ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t window_start_ms,
                               uint32_t now_ms) {
+  (void)window_start_ms; /* kept for the contract; v1 decisions are score-only */
   const ultron_sm_config *cfg = sm->cfg;
   if (cfg == NULL || scores == NULL) return sm->state;
 
   sm->windows_seen++;
 
-  /* Did this window's captured frames hear the device's own clip? Evaluated
-   * against the playback interval as it stood while the frames were captured. */
-  const bool overlaps = window_overlaps_playback(sm, window_start_ms, now_ms);
-
-  if (sm->state == ULTRON_SM_CONFIRMING) {
-    /* Still playing: no decision, no timeout, and inference/DBG keeps running
-     * (design.md → "State machine": CONFIRMING windows decide nothing). */
-    if (sm->playback_active && now_ms < sm->playback_end_ms) return sm->state;
-    finish_confirming(sm, now_ms); /* 5 s window starts at playback end */
-    if (overlaps) {
-      sm->windows_discarded++; /* first post-clip window still overlaps → discard */
-      return sm->state;
-    }
-  } else if (overlaps) {
-    sm->windows_discarded++;
-    /* A discarded window never decides, but the 5 s budget is wall-clock:
-     * the timeout may still fire while the clip tail is in flight (FR-004). */
-    if (sm->state == ULTRON_SM_LISTENING &&
-        (uint32_t)(now_ms - sm->window_start_ms) >= cfg->window_ms) {
-      emit_timeout(sm, now_ms);
-    }
-    return sm->state;
-  }
-
   const int winner = argmax_scores(scores, cfg->n_classes);
 
   if (sm->state == ULTRON_SM_WAKE_LISTEN) {
-    /* FR-001: wake ≥ wake_threshold + margin (design table row 1). Below the
-     * gate nothing is emitted — the device stays silent (FR-006). */
+    /* Wake ≥ wake_threshold + margin. Below the gate nothing is emitted. */
     if (winner == cfg->wake_class &&
         scores[cfg->wake_class] >= cfg->wake_threshold + cfg->wake_margin) {
       ultron_event evt;
@@ -151,21 +89,15 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
       evt.t_ms = now_ms;
       emit(sm, &evt);
 
-      sm->state = ULTRON_SM_CONFIRMING;
-      /* The WAKE sink (feedback layer, T14) arms the clip synchronously through
-       * ultron_sm_playback_start(), so CONFIRMING lasts exactly as long as the
-       * clip. Console-only T12 arms nothing → CONFIRMING lasts 0 ms and the 5 s
-       * window starts on this same tick (no listening time invented). */
-      if (!(sm->playback_active && now_ms < sm->playback_end_ms)) {
-        finish_confirming(sm, now_ms);
-      }
+      sm->state = ULTRON_SM_LISTENING;
+      sm->window_start_ms = now_ms;
+      sm->window_refreshed = false;
     }
     return sm->state;
   }
 
   /* ── LISTENING ─────────────────────────────────────────────────────────── */
   if (winner == cfg->wake_class) {
-    /* Q-005: the wake winning its window refreshes the 5 s timer — once. */
     if (!sm->window_refreshed) {
       sm->window_start_ms = now_ms;
       sm->window_refreshed = true;
@@ -173,8 +105,6 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
   } else {
     const ultron_cmd_gate *gate = gate_for_class(cfg, winner);
     if (gate != NULL) {
-      /* FR-003: threshold + margin, and margin over every other class.
-       * (winner is the argmax, so the second clause is the strict-margin one.) */
       float runner_up = 0.0f;
       for (int i = 0; i < cfg->n_classes; i++) {
         if (i != winner && scores[i] > runner_up) runner_up = scores[i];
@@ -195,7 +125,7 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
     }
   }
 
-  /* FR-004: window elapsed → TIMEOUT, back to wake-listening. */
+  /* Window elapsed → TIMEOUT, back to wake-listening. */
   if ((uint32_t)(now_ms - sm->window_start_ms) >= cfg->window_ms) {
     emit_timeout(sm, now_ms);
   }

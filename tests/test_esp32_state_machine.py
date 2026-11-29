@@ -7,10 +7,9 @@ firmware's own ``ultron_sm_format_event()`` — the device prints the same strin
 
 What this proves without hardware (and what it cannot):
 
-* the transition table from design.md → "State machine" (wake gate, command
-  gate with threshold + margin over every other class, 5 s timeout, one-time
-  Q-005 refresh, playback-overlap discard) behaves as specified — FR-001…FR-008,
-  FR-019, FR-037;
+* the transition table (wake gate, command gate with threshold + margin over
+  every other class, 5 s timeout, one-time Q-005 refresh) behaves as specified —
+  FR-001…FR-008;
 * the Target Event Contract text is exactly
   ``EVT WAKE conf=0.94 t_ms=…`` / ``EVT CMD id=lb conf=0.91 t_ms=…`` /
   ``EVT TIMEOUT t_ms=…`` / ``EVT ERROR code=…``;
@@ -72,7 +71,7 @@ def test_all_scenarios_pass(sm_output: str):
     lines = sm_output.splitlines()
     assert not [line for line in lines if line.startswith("FAIL ")], sm_output
     assert "FAILURE(S)" not in sm_output
-    assert sm_output.count("OK ") >= 11
+    assert sm_output.count("OK ") >= 9
 
 
 @pytest.mark.parametrize(
@@ -87,8 +86,6 @@ def test_all_scenarios_pass(sm_output: str):
         "command_below_margin",
         "timeout",  # FR-004: 5 s window
         "refresh_once",  # Q-005: exactly one refresh
-        "playback_overlap",  # FR-019: overlapping windows never decide
-        "window_starts_at_playback_end",  # FR-019/NFR-010
         "error",
     ],
 )

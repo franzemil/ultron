@@ -1,7 +1,17 @@
-"""Dataset tooling: ingest, validate, dcfix, registry validation."""
+"""Dataset layout, validation and zip persistence.
 
-import array
-import math
+The dataset tree *is* the labeling (no manifest):
+
+    dataset/originals/<label>/{label}_{mic}_{nn}.wav   # mic ∈ {local, dev}
+    dataset/holdout/<label>/*.wav                      # optional, never trained
+
+Everything written must be 16 kHz / 16-bit / mono. ``validate`` walks the tree and
+reports every offender; ``export_zip``/``import_zip`` keep recordings safe across
+worktrees and machines.
+"""
+
+from __future__ import annotations
+
 import os
 import re
 import shutil
@@ -9,64 +19,43 @@ import sys
 import wave
 from pathlib import Path
 
-# Mic source tags allowed on `dataset ingest` (FR-020). ESP32-only scope (owner decision,
-# 2026-11-26): the Orange Pi recorder and its "pi" tag are gone; "ext" covers any non-XIAO
-# capture. Legacy *_pi_*.wav files are migrated with `ultron dataset retag-pi`.
-VALID_MICS = {"xiao", "ext"}
-LEGACY_MICS = {"pi": "ext"}
+SAMPLE_RATE = 16000
 
-# Label slug rule: lowercase ASCII, must start with a letter (label slugs).
+# Label slug rule: lowercase ASCII, must start with a letter.
 LABEL_RE = re.compile(r"^[a-z][a-z0-9]*$")
 
-# Full set of ids allowed in the command registry: 10 actions + cancel (cp),
-# plus wake and noise. Registered via validate_registry (FR-016).
+# Full registry id set (10 commands + cancel + wake + noise) — the phrase catalog.
 REGISTRY_IDS = {"wake", "noise", "lm", "lb", "la", "gd", "gi", "p", "cp", "lpb", "lpa", "a", "cc"}
 
-# Synthetic data layout (T5.1). Synthetic clips are tagged `synthetic` by
-# directory (dataset/synthetic/<label>/) and by filename prefix `syn_`.
-SYNTHETIC = "synthetic"
 HOLDOUT = "holdout"
-SYNTHETIC_PREFIX = "syn_"
+
+# Registry schema (model/registry.json, versioned).
+REGISTRY_SCHEMA = {
+    "required": {"version", "language", "wake", "noise", "commands", "cap"},
+    "command_fields": {"id", "sigla", "phrase", "behavior", "channels"},
+}
+
+ACTION_IDS = {"lm", "lb", "la", "gd", "gi", "p", "lpb", "lpa", "a", "cc"}
+CANCEL_ID = "cp"
 
 
-def is_synthetic(path) -> bool:
-    """A clip is synthetic-tagged by filename prefix or by living under synthetic/."""
-    parts = Path(path).parts
-    return Path(path).name.startswith(SYNTHETIC_PREFIX) or SYNTHETIC in parts
-
-
-def registry_phrases(path: str = "model/registry.json") -> list[tuple[str, str]]:
-    """Return [(label, phrase)] for every registered phrase (wake + commands)."""
-    import json
-
-    with open(path, "r", encoding="utf-8") as fh:
-        reg = json.load(fh)
-    phrases: list[tuple[str, str]] = []
-    wake = reg.get("wake", {})
-    for phrase in wake.get("phrase", []):
-        phrases.append((wake.get("id", "wake"), phrase))
-    for cmd in reg.get("commands", []):
-        for phrase in cmd.get("phrase", []):
-            phrases.append((cmd["id"], phrase))
-    return phrases
-
-
-def _fail(msg):
-    """Print an error message to stderr and exit non-zero."""
+def _fail(msg: str) -> None:
+    """Print an error to stderr and exit non-zero."""
     print(f"error: {msg}", file=sys.stderr)
     sys.exit(1)
 
 
-def _iter_wavs(root):
-    """Yield every .wav path under <root>, walking the filesystem tree."""
+def _iter_wavs(root) -> list[str]:
+    """Every .wav path under <root>, sorted, walking the filesystem tree."""
+    out: list[str] = []
     for dirpath, _dirs, files in os.walk(root):
         for name in sorted(files):
             if name.lower().endswith(".wav"):
-                yield os.path.join(dirpath, name)
+                out.append(os.path.join(dirpath, name))
+    return out
 
 
-def _wav_info(path):
-    """Return a dict of WAV parameters (channels, sampwidth, framerate, nframes)."""
+def _wav_info(path) -> dict:
     with wave.open(path, "rb") as w:
         return {
             "channels": w.getnchannels(),
@@ -76,84 +65,62 @@ def _wav_info(path):
         }
 
 
-def _next_nn(label_dir, label, mic):
-    """Return the next free two-digit sequence number for {label}_{mic}_{nn}.wav."""
+def next_nn(label_dir: Path | str, label: str, mic: str) -> int:
+    """Next free two-digit sequence for ``{label}_{mic}_{nn}.wav``."""
+    label_dir = Path(label_dir)
+    if not label_dir.is_dir():
+        return 1
     prefix = f"{label}_{mic}_"
     best = 0
     for name in os.listdir(label_dir):
         if not (name.startswith(prefix) and name.endswith(".wav")):
             continue
         try:
-            nn = int(name[len(prefix):-4])
+            nn = int(name[len(prefix) : -4])
         except ValueError:
             continue
-        if nn > best:
-            best = nn
+        best = max(best, nn)
     return best + 1
 
 
-def ingest(source, label, mic, dest):
-    """Copy and label WAVs from ANY source into dataset/originals/<label>/.
-
-    FR-020: device recordings and owner-supplied external recordings alike,
-    tagging the mic source in the filename (lm_xiao_01.wav / lm_ext_01.wav).
-    """
-    if mic not in VALID_MICS:
-        _fail(f"invalid mic '{mic}'; must be one of {sorted(VALID_MICS)}")
-    if not LABEL_RE.match(label):
-        _fail(f"invalid label slug '{label}'; lowercase ASCII slug required")
-    if not os.path.isdir(source):
-        _fail(f"source not a directory: {source}")
-
-    label_dir = os.path.join(dest, "originals", label)
-    os.makedirs(label_dir, exist_ok=True)
-
-    nn = _next_nn(label_dir, label, mic)
-    copied = 0
-    for src in _iter_wavs(source):
-        name = f"{label}_{mic}_{nn:02d}.wav"
-        shutil.copy2(src, os.path.join(label_dir, name))
-        nn += 1
-        copied += 1
-
-    print(f"ingested {copied} wav(s) into {label_dir}")
-    return copied
+def write_wav(path: Path | str, samples) -> None:
+    """Write int16 mono samples as a 16 kHz WAV (the only supported format)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(samples.tobytes())
 
 
-def validate(path):
-    """Return exit code: 0 if all wavs are 16 kHz/16-bit/mono, 1 if any fail.
+def validate(path) -> int:
+    """Return 0 if every wav is 16 kHz/16-bit/mono, 1 if any fail, 2 if missing.
 
-    FR-021: check every clip is 16 kHz/16-bit/mono; exit non-zero listing
-    each failing file. A nonexistent path returns exit code 2.
+    Walks the whole tree (originals + holdout) and lists every failing file.
     """
     if not os.path.isdir(path):
         print(f"error: not a directory: {path}", file=sys.stderr)
         return 2
 
-    failures = []
-    count = 0
-    for wav in _iter_wavs(path):
-        count += 1
+    failures: list[tuple[str, str]] = []
+    wavs = _iter_wavs(path)
+    for wav in wavs:
         try:
             info = _wav_info(wav)
-        except Exception as exc:  # noqa: BLE001 — report any unreadable file as a failure
+        except Exception as exc:  # noqa: BLE001 — report any unreadable file
             failures.append((wav, f"unreadable: {exc}"))
             continue
-        ok = (
-            info["framerate"] == 16000
-            and info["sampwidth"] == 2
-            and info["channels"] == 1
-        )
-        if not ok:
+        if (
+            info["framerate"] != SAMPLE_RATE
+            or info["sampwidth"] != 2
+            or info["channels"] != 1
+        ):
             failures.append(
                 (wav, f"{info['framerate']}Hz/{info['sampwidth'] * 8}bit/{info['channels']}ch")
             )
-        # NFR-005 hygiene: synthetic-tagged clips never enter the fresh hold-out.
-        parts = Path(wav).parts
-        if HOLDOUT in parts and is_synthetic(wav):
-            failures.append((wav, "synthetic-tagged clip in fresh hold-out"))
 
-    print(f"checked {count} wav(s) under {path}")
+    print(f"checked {len(wavs)} wav(s) under {path}")
     for wav, detail in failures:
         print(f"FAIL: {wav} ({detail})")
     if failures:
@@ -163,82 +130,11 @@ def validate(path):
     return 0
 
 
-def dc_fix(path):
-    """Remove DC offset (subtract mean) from every WAV under <path>, in place.
-
-    WHY: microphones (especially the XIAO PDM mic and cheap USB mics) can add a
-    constant voltage to every recorded sample, shifting the whole waveform up or
-    down away from zero -- that is "DC offset". If left in place, every MFCC
-    coefficient is computed on a skewed signal, so features drift from what the
-    on-device DSP actually produces and training silently degrades
-    (lampara-aliz lesson: NaN / DSP error -5, no silent training on corrupt data).
-
-    WHAT: subtracts that constant (the waveform mean) from each int16 sample,
-    recentering the signal around zero before feature extraction (FR-022).
-
-    Non-16-bit or unreadable files are skipped with a stderr warning.
-    """
-    count = 0
-    for wav in _iter_wavs(path):
-        try:
-            info = _wav_info(wav)
-        except Exception as exc:  # noqa: BLE001
-            print(f"skip {wav}: unreadable ({exc})", file=sys.stderr)
-            continue
-        if info["sampwidth"] != 2:
-            print(f"skip {wav}: not 16-bit", file=sys.stderr)
-            continue
-
-        with wave.open(wav, "rb") as w:
-            frames = w.readframes(w.getnframes())
-
-        samples = array.array("h")
-        samples.frombytes(frames)
-        if not samples:
-            continue
-        offset = sum(samples) / len(samples)
-        fixed = array.array(
-            "h",
-            (max(-32768, min(32767, round(s - offset))) for s in samples),
-        )
-
-        with wave.open(wav, "wb") as w:
-            w.setnchannels(info["channels"])
-            w.setsampwidth(info["sampwidth"])
-            w.setframerate(info["framerate"])
-            w.writeframes(fixed.tobytes())
-        count += 1
-
-    print(f"dc-fixed {count} wav(s) under {path}")
-
-
-# ---------------------------------------------------------------------------
-# registry.json schema + validator (FR-016)
-# ---------------------------------------------------------------------------
-
-# Top-level keys required in model/registry.json (versioned; D-005).
-REGISTRY_SCHEMA = {
-    "required": {"version", "language", "wake", "noise", "commands", "cap"},
-    "command_fields": {
-        "id", "sigla", "phrase", "behavior", "channels",
-    },
-}
-
-# The 10 action command ids (cancel `cp` is handled separately below).
-ACTION_IDS = {"lm", "lb", "la", "gd", "gi", "p", "lpb", "lpa", "a", "cc"}
-CANCEL_ID = "cp"
-
-
 def validate_registry(path="model/registry.json"):
-    """Validate registry.json against the FR-016 schema. Returns (ok, errors).
-
-    Enforces: version 2, language "es", wake + noise entries, exactly the
-    10 action commands plus cancel (cp), each with id/sigla/phrase/behavior/
-    channels, and cap.actions == 10 / cap.model_classes == 13.
-    """
+    """Validate registry.json against the schema. Returns (ok, errors)."""
     import json
 
-    errors = []
+    errors: list[str] = []
     if not os.path.isfile(path):
         return False, [f"registry not found: {path}"]
     try:
@@ -270,7 +166,7 @@ def validate_registry(path="model/registry.json"):
     if not isinstance(commands, list):
         errors.append("commands must be a list")
     else:
-        seen = set()
+        seen: set[str] = set()
         for cmd in commands:
             if not isinstance(cmd, dict):
                 errors.append("each command must be an object")
@@ -306,17 +202,13 @@ def validate_registry(path="model/registry.json"):
     return (len(errors) == 0), errors
 
 
-if __name__ == "__main__":
-    raise SystemExit(validate(sys.argv[1] if len(sys.argv) > 1 else "dataset"))
-
-
 # ---------------------------------------------------------------------------
 # dataset export / import (zip) — persist recordings beyond the worktree
 # ---------------------------------------------------------------------------
 def export_zip(path="dataset", out="dataset_export.zip"):
-    """Zip the dataset directory (takes + originals + everything under <path>).
+    """Zip every file under <path> (originals + holdout). Refuses to overwrite.
 
-    Returns (out, file_count). Refuses to overwrite without force.
+    Returns (out, file_count).
     """
     import zipfile
 
@@ -339,19 +231,13 @@ def export_zip(path="dataset", out="dataset_export.zip"):
 
 
 def import_zip(zip_path, dest="dataset", force=False):
-    """Import a dataset zip produced by export_zip into <dest>.
-
-    Refuses to overwrite existing files unless force=True.
-    Returns (dest, imported_count).
-    """
+    """Restore a dataset zip into <dest>. Never deletes; skips existing files
+    unless ``force`` is set. Returns (dest, imported_count)."""
     import zipfile
 
     if not os.path.isfile(zip_path):
         _fail(f"zip not found: {zip_path}")
 
-    # zip root: export uses os.path.relpath(full, dirname(path)); when path is
-    # "dataset" the arcnames start with "dataset/...". Strip the first component
-    # if it matches dest's basename so imports are flexible about naming.
     imported = 0
     overwritten = 0
     with zipfile.ZipFile(zip_path, "r") as z:
@@ -363,11 +249,8 @@ def import_zip(zip_path, dest="dataset", force=False):
         for name in names:
             parts = name.split("/")
             if parts[0] in ("..", ".") or name.startswith("/"):
-                continue  # zip-slip guard: skip suspicious paths
-            if parts[0] == first and first != base:
-                rel = "/".join(parts[1:])
-            else:
-                rel = name
+                continue  # zip-slip guard
+            rel = "/".join(parts[1:]) if parts[0] == first and first != base else name
             if not rel or rel.startswith(".."):
                 continue
             target = os.path.join(dest, rel)
@@ -384,27 +267,5 @@ def import_zip(zip_path, dest="dataset", force=False):
     return dest, imported
 
 
-def retag_pi(root: str | Path, *, apply: bool = False) -> dict[str, int]:
-    """Migrate legacy ``<label>_pi_<nn>.wav`` names to the ``ext`` mic tag.
-
-    The Orange Pi recorder was removed (owner decision 2026-11-26) and ``pi`` is no longer
-    a valid mic tag, so existing Pi recordings would fail validation. Renaming keeps the
-    data usable instead of silently invalidating it.
-
-    Returns ``{"renamed": n, "skipped": m}``; with ``apply=False`` nothing is touched
-    (dry run), which is the CLI default.
-    """
-    root_path = Path(root)
-    if not root_path.is_dir():
-        _fail(f"dataset directory not found: {root_path}")
-    renamed = 0
-    skipped = 0
-    for wav in sorted(root_path.rglob("*_pi_*.wav")):
-        target = wav.with_name(wav.name.replace("_pi_", "_ext_", 1))
-        if target.exists():
-            skipped += 1
-            continue
-        if apply:
-            wav.rename(target)
-        renamed += 1
-    return {"renamed": renamed, "skipped": skipped}
+if __name__ == "__main__":
+    raise SystemExit(validate(sys.argv[1] if len(sys.argv) > 1 else "dataset"))

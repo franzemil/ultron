@@ -1,11 +1,10 @@
 # AGENTS.md — guidance for AI agents working on this repo
 
 Ultron: Spanish voice-actuation **car manager** — always-on **"hey ultron"** wake word, then a
-command phrase (e.g. *"enciende guiñador derecho"*) within a 5 s listening window, driving
-9 relay channels (LM LB LA GD GI LPB LPA A CC). One PyTorch → TFLite-Micro pipeline on a
-**single target — the Seeed XIAO ESP32S3 Sense** (owner decision 2026-11-26: the Orange Pi Zero 2W
-is out of scope and its code is removed). **Source of truth is this repo — Edge Impulse is
-export-only.**
+command phrase (e.g. *"enciende luz alta"*). **v1 is one loop: collect batch audio → train →
+export to the UltronVoice Arduino library**, on a **single target — the Seeed XIAO ESP32S3
+Sense**. The library emits events only; relays/actuation are application code outside this repo
+(owner decision 2026-11-27). PyTorch is the source of truth; there is no cloud service in v1.
 
 ## Development flow (Spec-Driven Development)
 
@@ -19,15 +18,19 @@ export-only.**
 
 ## Mandatory rules
 
-1. **Changelog discipline**: every inference-affecting change (dataset, augmentation, DSP, model
-   architecture, training, thresholds, conversion, device (esp32/Pi) inference path) is
-   documented in its **PR title/description** with a conventional prefix (`feat:`, `fix:`,
-   `dataset:` …) — `CHANGELOG.md` is generated from PR merges and is never hand-edited.
+1. **Changelog discipline**: every inference-affecting change (dataset, DSP, model architecture,
+   training, thresholds, conversion, esp32 inference path) is documented in its **PR
+   title/description** with a conventional prefix (`feat:`, `fix:`, `dataset:` …) —
+   `CHANGELOG.md` is generated from PR merges and is never hand-edited.
 2. Never commit secrets or data: `.env`, `dataset/`, `build/`, `.venv/` stay gitignored.
-3. **Edge Impulse is one-way**: `ultron ei sync` exports data/model artifacts to EI. Never import
-   EI artifacts over local ones without asking the user first.
-4. Destructive dataset/EI operations require a printed target list and explicit user confirmation.
+3. **Local-only pipeline**: v1 has no Edge Impulse, no cloud sync and no runtime network access.
+   Do not reintroduce them without an owner decision.
+4. Destructive dataset operations require a printed target list and explicit user confirmation.
+   `ultron dataset import` never deletes; it only refuses to overwrite without `--force`.
 5. **Single target (owner decision, 2026-11-26): the XIAO ESP32S3 Sense.** The Orange Pi Zero 2W is
    out of scope: there is no second runtime to keep in step, and the removed Pi code is not to be
    reintroduced without an owner decision. Should a second target ever return, it must consume the
    **identical model flatbuffer** and identical event semantics — divergence would be a bug.
+6. **v1 CLI surface (owner decision 2026-11-27)**: `collect`, `train`, `export`, plus the
+   `dataset export/import` data-safety utility. Do not add pipeline commands; grow the model with
+   the same three steps instead.

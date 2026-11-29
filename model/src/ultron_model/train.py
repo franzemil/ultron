@@ -18,15 +18,9 @@ retrain; T9 echoes it into ``build/labels.json``).
 
 Phrase variants share one class per command (TD-010); per-variant recording
 minimums are validated per label against the registry-derived variant
-structure (NFR-005, spec 001): ≥ 20 originals per accepted phrase variant,
-wake/noise ≥ 30 originals. Filenames carry no variant identity, so counts are
-per label from ``originals/<label>/`` paths only — augmented and synthetic
-clips never count (spec 001 policy).
-
-Synthetic rows enter training only via ``with_synthetic=True`` (spec 001
-T5.1 — default off at every step: ``ultron features`` excludes them from the
-archive unless asked, and training excludes them from an archive unless
-asked again).
+structure: ≥ 20 originals per accepted phrase variant, wake/noise ≥ 30
+originals. The CLI passes ``min_originals=0`` by default in v1 so a small batch
+can train; counts are always reported.
 
 Reproducibility (NFR-006): the split is derived from (seed, archive
 split_hash) with a single-threaded, manually seeded torch — same seed +
@@ -69,11 +63,6 @@ THRESHOLD_GRID = (0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95)
 MARGIN_GRID = (0.05, 0.10, 0.15, 0.20)
 WINDOW_S = 5.0  # wake → command listening window (Q-006; runtime is spec 003)
 
-# Spec-001 synthetic tags, mirrored here because ultron-model must not depend
-# on the CLI package (dependency direction is cli → ultron-model).
-_SYNTHETIC_DIR = "synthetic"
-_SYNTHETIC_PREFIX = "syn_"
-
 
 class TrainError(RuntimeError):
     """Loud failure — missing labels, short counts, corrupt archive, …"""
@@ -89,23 +78,16 @@ class Archive:
     split_hash: str  # sha256 over the ordered row manifest (T7)
 
 
-def is_synthetic_path(path: str) -> bool:
-    """Mirror of spec 001's synthetic tag (directory or filename prefix)."""
-    p = str(path)
-    return p.startswith(_SYNTHETIC_PREFIX) or f"{_SYNTHETIC_DIR}/" in p
-
-
 # ---------------------------------------------------------------------------
 # Archive / registry loading
 # ---------------------------------------------------------------------------
-
 
 def load_archive(path: Path | str) -> Archive:
     """Load + validate a T7 feature archive. Loud on any contract violation."""
     path = Path(path)
     if not path.is_file():
         raise TrainError(
-            f"feature archive not found: {path} — run `ultron features` first (T7)"
+            f"feature archive not found: {path} — run `ultron train` first"
         )
     try:
         with np.load(path, allow_pickle=False) as arch:
@@ -225,7 +207,7 @@ def derive_class_set(labels: Sequence[str], reg: dict) -> list[str]:
 
 
 def originals_clip_counts(labels: Sequence[str], paths: Sequence[str]) -> dict[str, int]:
-    """Distinct original clips per label — augmented/synthetic never count.
+    """Distinct original clips per label.
 
     NFR-005 counts original recordings; the archive's rows are windows, so
     multiple windows of one clip collapse to one via its path.
@@ -233,7 +215,7 @@ def originals_clip_counts(labels: Sequence[str], paths: Sequence[str]) -> dict[s
     clips: set[tuple[str, str]] = set()
     for label, path in zip(labels, paths):
         p = str(path)
-        if p.startswith("originals/") and not is_synthetic_path(p):
+        if p.startswith("originals/"):
             clips.add((str(label), p))
     return dict(sorted(Counter(label for label, _ in clips).items()))
 
@@ -247,10 +229,9 @@ def check_nfr005(
     short label with its count and minimum (variants × MIN_PER_VARIANT for
     commands; WAKE_NOISE_MIN for wake/noise).
 
-    ``min_originals`` is the explicit per-run override (NFR-005 deviation,
-    owner decides per run — same policy as --with-synthetic): every label's
-    minimum becomes that value (0 skips the check entirely). The deviation is
-    recorded in the report via ``nfr005_overridden``.
+    ``min_originals`` is the explicit per-run override: every label's minimum
+    becomes that value (0 skips the check entirely, the v1 CLI default). The
+    deviation is recorded in the report via ``nfr005_overridden``.
     """
     minimums: dict[str, int] = {}
     for label in classes:
@@ -272,25 +253,9 @@ def check_nfr005(
         )
         raise TrainError(
             "insufficient original recordings (NFR-005 — variants × 20 per "
-            f"command, wake/noise ≥ {WAKE_NOISE_MIN}; augmented/synthetic never "
-            f"count): {detail}"
+            f"command, wake/noise ≥ {WAKE_NOISE_MIN}): {detail}"
         )
     return minimums
-
-
-def filter_synthetic(
-    features: np.ndarray, labels: np.ndarray, paths: np.ndarray, with_synthetic: bool
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
-    """Drop synthetic-tagged rows unless training opted in (spec 001 T5.1).
-
-    Returns (features, labels, paths, synthetic_rows_used).
-    """
-    keep = np.array(
-        [with_synthetic or not is_synthetic_path(p) for p in paths], dtype=bool
-    )
-    syn_total = int(sum(1 for p in paths if is_synthetic_path(p)))
-    used = syn_total if with_synthetic else 0
-    return features[keep], labels[keep], paths[keep], used
 
 
 # ---------------------------------------------------------------------------
@@ -616,7 +581,7 @@ def holdout_guard(holdout: dict, classes: Sequence[str]) -> None:
 
 def run_training(
     archive_path: Path | str,
-    holdout: dict,
+    holdout: dict | None,
     registry_path: Path | str,
     *,
     seed: int = SEED,
@@ -624,29 +589,38 @@ def run_training(
     batch_size: int = BATCH_SIZE,
     lr: float = LEARNING_RATE,
     patience: int = PATIENCE,
-    with_synthetic: bool = False,
+    classes: Optional[Sequence[str]] = None,
     min_originals: Optional[int] = None,
 ) -> tuple[dict, KwsNet, dict]:
-    """Full T8 training pass → (report, trained model, checkpoint payload).
+    """Full training pass → (report, trained model, checkpoint payload).
 
     ``holdout`` is the output of ``ultron.features.extract_holdout`` (already
-    restricted to the trained labels by the caller).
+    restricted to the trained labels), or ``None`` when no fresh hold-out
+    exists (v1 optional report).
+
+    ``classes`` restricts training to that label set (labels present in the
+    archive but not listed are dropped); ``None`` trains everything in the
+    archive.
     """
     reg = load_registry(registry_path)
     arch = load_archive(archive_path)
 
-    features, labels, paths, syn_used = filter_synthetic(
-        arch.features, arch.labels, arch.paths, with_synthetic
-    )
-    syn_total = int(sum(is_synthetic_path(p) for p in arch.paths))
+    features, labels, paths = arch.features, arch.labels, arch.paths
+    if classes is not None:
+        wanted = set(classes)
+        keep = np.array([str(label) in wanted for label in labels])
+        features, labels, paths = features[keep], labels[keep], paths[keep]
 
-    classes = derive_class_set(labels, reg)
+    train_classes = derive_class_set(labels, reg)
+    if classes is not None and set(train_classes) != set(classes):
+        raise TrainError(
+            "requested classes and archive labels disagree: "
+            f"requested {sorted(classes)}, archive has {sorted(set(labels))}"
+        )
     counts = originals_clip_counts(labels, paths)
-    minimums = check_nfr005(counts, classes, reg, min_originals=min_originals)
+    minimums = check_nfr005(counts, train_classes, reg, min_originals=min_originals)
 
-    holdout_guard(holdout, classes)
-
-    class_to_idx = {c: i for i, c in enumerate(classes)}
+    class_to_idx = {c: i for i, c in enumerate(train_classes)}
     y = np.array([class_to_idx[str(l)] for l in labels])
     train_idx, val_idx, manifest_hash = clip_split(labels, paths, arch.split_hash, seed=seed)
 
@@ -662,15 +636,24 @@ def run_training(
         patience=patience,
     )
 
-    val_report = score(model, features[val_idx], y[val_idx], classes)
-    hy = np.array([class_to_idx[str(l)] for l in holdout["labels"]])
-    holdout_report = score(model, holdout["features"], hy, classes)
+    val_report = score(model, features[val_idx], y[val_idx], train_classes)
+    if holdout is not None:
+        holdout_guard(holdout, train_classes)
+        hy = np.array([class_to_idx[str(l)] for l in holdout["labels"]])
+        holdout_report = score(model, holdout["features"], hy, train_classes)
+        holdout_counts = {
+            "holdout_windows_per_label": dict(sorted(holdout["windows_per_label"].items())),
+            "holdout_originals_per_label": dict(sorted(holdout["clips_per_label"].items())),
+        }
+    else:
+        holdout_report = None
+        holdout_counts = {}
 
     report = {
         "seed": seed,
         "split_hash": arch.split_hash,
         "split_manifest_hash": manifest_hash,
-        "class_order": list(classes),
+        "class_order": list(train_classes),
         "hyperparameters": {
             "epochs_max": epochs,
             "batch_size": batch_size,
@@ -683,10 +666,7 @@ def run_training(
         "dataset_counts": {
             "originals_per_label": counts,
             "windows_per_label": dict(sorted(Counter(str(l) for l in labels).items())),
-            "synthetic_rows_in_archive": syn_total,
-            "synthetic_rows_used": syn_used,
-            "holdout_windows_per_label": dict(sorted(holdout["windows_per_label"].items())),
-            "holdout_originals_per_label": dict(sorted(holdout["clips_per_label"].items())),
+            **holdout_counts,
         },
         "nfr005_minimums": minimums,
         "nfr005_overridden": min_originals is not None,
@@ -698,7 +678,7 @@ def run_training(
     checkpoint = {
         "format": 1,
         "model_state": {k: v.detach().clone() for k, v in model.state_dict().items()},
-        "classes": list(classes),
+        "classes": list(train_classes),
         "in_frames": NUM_FRAMES,
         "in_coeffs": NUM_COEFFS,
         "seed": seed,

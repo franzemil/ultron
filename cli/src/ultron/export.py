@@ -1,16 +1,15 @@
-"""``ultron export tflite`` — ONNX → TFLite export + parity gate (T9, FR-010).
+"""``ultron export`` — checkpoint → int8 TFLite → UltronVoice Arduino library.
 
-Thin CLI wrapper around :func:`ultron_model.export.run_export`. The heavy
-conversion stack (torch / onnx2tf / tensorflow) imports lazily inside the
-model package; missing dependencies exit cleanly with the
-``uv sync --extra export`` hint instead of a traceback.
+One command does the whole artifact handoff:
 
-Exit codes:
+1. PyTorch → ONNX → int8 TFLite (``onnx2tf`` + TensorFlow, build-time only);
+2. parity gate: PyTorch vs int8 argmax must agree on ≥ 99% of the sample;
+3. the library is refreshed in place — ``model_data.h`` (flatbuffer),
+   ``ultron_config.h`` (thresholds + frozen class order) and the vendored
+   ``mfcc.c/h`` — and ``library.properties`` is bumped when anything changed.
 
-- ``0`` — export passed the parity gate
-- ``1`` — parity gate FAILED (agreement < 99%, FR-011 / NFR-007)
-- ``2`` — bad inputs (missing files, label-order mismatch, bad archive)
-- ``3`` — conversion dependencies not installed (requires local run)
+Exit codes: ``0`` ok · ``1`` parity failed · ``2`` bad inputs/library error ·
+``3`` conversion dependencies missing.
 """
 
 from __future__ import annotations
@@ -27,28 +26,16 @@ from ultron_model.export import (
     run_export,
 )
 
-export_app = typer.Typer(
-    name="export",
-    help="Model export (T9): ONNX → TFLite + parity gate.",
-)
 
-
-@export_app.command(name="tflite")
-def export_tflite_command(
+def export_command(
     checkpoint: Path = typer.Option(
-        Path("build/checkpoint.pt"),
-        "--checkpoint",
-        "-c",
-        help="Trained checkpoint (T8, build/checkpoint.pt).",
+        Path("build/checkpoint.pt"), "--checkpoint", "-c", help="Trained checkpoint."
     ),
     features: Path = typer.Option(
-        Path("build/features.npz"),
-        "--features",
-        "-f",
-        help="Feature archive (T7) — representative dataset + parity set.",
+        Path("build/features.npz"), "--features", "-f", help="Feature archive."
     ),
     out: Path = typer.Option(
-        Path("build"), "--out", "-o", help="Output directory for all artifacts."
+        Path("build"), "--out", "-o", help="Output directory for TFLite + reports."
     ),
     threshold: float = typer.Option(
         0.99,
@@ -56,7 +43,7 @@ def export_tflite_command(
         "-t",
         min=0.0,
         max=1.0,
-        help="Parity gate: PyTorch vs int8 argmax agreement (NFR-007).",
+        help="Parity gate: PyTorch vs int8 argmax agreement.",
     ),
     max_calibration: int = typer.Option(
         200, "--max-calibration", min=1, help="Representative-dataset sample cap."
@@ -65,7 +52,7 @@ def export_tflite_command(
         1000, "--max-parity", min=10, help="Parity-set sample cap (>= 10)."
     ),
 ) -> None:
-    """Export the checkpoint to int8 + float16 TFLite; FAIL below 99% parity."""
+    """Export int8 TFLite and refresh/version the UltronVoice library."""
     try:
         result = run_export(
             checkpoint,
@@ -88,27 +75,18 @@ def export_tflite_command(
 
     typer.echo(f"labels (frozen order): {', '.join(result.labels)}")
     typer.echo(
-        f"model.onnx      {format_bytes(result.onnx_bytes):>10}"
-        f"   (intermediate)"
-    )
-    typer.echo(
         f"model_int8.tflite {format_bytes(result.int8_bytes):>8}"
-        f"   XIAO flash (NFR-002 budget <= {format_bytes(100 * 1024)}):"
-        f" {'PASS' if result.int8_within_budget else 'OVER BUDGET'}"
+        f"   (budget ≤ {format_bytes(100 * 1024)}:"
+        f" {'PASS' if result.int8_within_budget else 'OVER BUDGET'})"
     )
     typer.echo(
-        f"parity: int8 {result.int8_agreement:.2%} (gate >= {result.threshold:.2%} "
-        f"{'PASS' if result.gate_passed else 'FAIL'}) over {result.n_parity} samples"
+        f"parity: int8 {result.int8_agreement:.2%} "
+        f"(gate ≥ {result.threshold:.2%}) over {result.n_parity} samples"
     )
     typer.secho(f"parity report: {result.report_path}", fg=typer.colors.GREEN)
 
-    # The board embeds the flatbuffer + generated thresholds, so the Arduino library is
-    # refreshed and versioned on *every* export — there is no opt-out. An export that
-    # never reaches the library is a device that disagrees with the artifacts, which is
-    # the exact confusion this pipeline exists to prevent.
-    from . import esp32lib  # local import: keeps `ultron export` light
+    from . import esp32lib  # local import: keeps `ultron export --help` light
 
-    typer.echo("")
     typer.secho("refreshing the UltronVoice Arduino library…", fg=typer.colors.CYAN)
     try:
         refreshed = esp32lib.refresh(model=result.int8_path, bump=True)
@@ -120,9 +98,11 @@ def export_tflite_command(
             fg=typer.colors.RED,
         )
         raise typer.Exit(code=2) from exc
+
     for line in refreshed.summary_lines():
         typer.echo(line)
     typer.secho(
-        f"UltronVoice v{refreshed.version_after} ready — next: uv run ultron esp32 deploy",
+        f"UltronVoice v{refreshed.version_after} ready — "
+        "compile devices/esp32/ultron_voice with arduino-cli",
         fg=typer.colors.GREEN,
     )

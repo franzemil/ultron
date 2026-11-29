@@ -5,11 +5,10 @@ The XIAO firmware embeds a flatbuffer and a generated config header, so the libr
 module keeps it in step with ``model/`` and versions it, so a flashed board can say which
 library and which model it is running (``DBG boot fw=ultron_voice lib=0.1.1 …``).
 
-Entry points (one implementation, three callers):
+Entry points:
 
-* ``ultron esp32 lib``            — the CLI command in :mod:`ultron.cli`
-* ``uv run ultron esp32 check``           — the pre-flash gate (`esp32 deploy` runs it)
-* ``ultron export tflite``        — refreshes automatically for ``--out build/``
+* ``ultron export`` — refreshes the library automatically after a successful int8
+  conversion; there is no separate refresh command.
 
 Bump rules (deterministic and idempotent):
 

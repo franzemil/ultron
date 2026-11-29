@@ -1,18 +1,15 @@
 [project]
 name = "ultron"
 version = "0.1.0"
-description = "Ultron CLI — Spanish voice-actuation car manager"
+description = "Ultron CLI — batch capture, training and Arduino library export"
 requires-python = ">=3.11"
 dependencies = [
     "typer[all]",
-    "pydantic-settings",
     "ultron-model",
     "rich",
     "sounddevice",
     "numpy",
     "questionary",
-    "silero-vad",
-    "imageio-ffmpeg>=0.8.0",
 ]
 
 [project.scripts]

@@ -14,10 +14,9 @@ no ``flock``; ``lockf`` has no ``-c``, so wrap a shell):
 A silent port is a hardware fault (hung chip), not an empty room: this script says so
 explicitly and exits non-zero, so callers never mistake "no bytes" for "no events".
 
-Usage:
-    uv run ultron esp32 console                     # 30 s, EVT+DBG, all lines
-    uv run ultron esp32 console --seconds 15 --evt-only
-    uv run ultron esp32 console --raw               # no timestamps, for > file.log
+Usage (normally called by ``ultron collect --source device``)::
+
+    uv run python -m ultron.esp32_console --port /dev/cu.usbmodem2101 --seconds 40
 """
 
 from __future__ import annotations
@@ -42,7 +41,7 @@ def open_console(port: str, baud: int) -> int:
     attrs[1] = 0
     attrs[2] = termios.CREAD | termios.CLOCAL | termios.CS8
     attrs[3] = 0
-    speed = getattr(termios, f"B{baud}")
+    speed = getattr(termios, f"B{baud}", termios.B115200)
     attrs[4] = speed
     attrs[5] = speed
     # VMIN=0 / VTIME=1 → read() returns after ~100 ms with b"" instead of blocking

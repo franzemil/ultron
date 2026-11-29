@@ -6,13 +6,12 @@
  *
  *   PDM mic (I2S0) ─► 2 s ring / 500 ms hop ─► shared C MFCC (100 × 13)
  *      ─► int8 [1,100,13] ─► TFLite-Micro (AllOpsResolver, static arena)
- *      ─► WAKE_LISTEN / CONFIRMING / LISTENING ─► Event { Wake, Command, Timeout, Error }
+ *      ─► WAKE_LISTEN / LISTENING ─► Event { Wake, Command, Timeout, Error }
  *
  * The sketch only writes the *application* logic — what to do when a command is
  * recognised (open a relay, turn a light on, …). Everything timing-critical
- * (capture, features, inference, thresholds, the 5 s window, the Q-005 refresh,
- * the FR-019/FR-037 playback-overlap discard) lives in here, so every target and
- * every sketch behaves identically (AGENTS rule 5).
+ * (capture, features, inference, thresholds, the command window, the Q-005
+ * timer refresh) lives in here. v1 has no audio playback and drives no outputs.
  *
  * Thresholds, the frozen class order and the trained command table are NOT
  * compiled into the C++ sources: `ultron_config.h` is generated from
@@ -69,14 +68,6 @@ class UltronVoice {
   };
 
   struct Options {
-    /* Feedback clips (T14). The library arms the playback interval on the event
-     * edge so the 5 s window starts when playback ends (FR-019/NFR-010); the
-     * *application* plays the audio. 0 = no clip (console-only build). */
-    uint32_t wakeClipMs = 0;
-    uint32_t commandClipMs = 0;
-    /* Scripted scores instead of the microphone: proves the state machine and the
-     * event contract on hardware, never recognition (see ultron_selftest.h). */
-    bool selftest = false;
     /* Console for EVT/DBG lines; nullptr = the global `Serial`. */
     Stream *console = nullptr;
   };
@@ -110,7 +101,6 @@ class UltronVoice {
   bool ready() const { return ready_; }
   const char *stateName() const { return ultron_sm_state_name(sm_.state); }
   uint32_t windowsSeen() const { return sm_.windows_seen; }
-  uint32_t windowsDiscarded() const { return sm_.windows_discarded; }
   /* Last classified window: latency of the whole NFR-001 budget and of Invoke(). */
   uint32_t lastWindowMs() const { return last_window_ms_; }
   uint32_t lastInferenceMs() const { return last_infer_ms_; }
@@ -145,8 +135,6 @@ class UltronVoice {
   uint8_t mic_failures_ = 0;
   uint32_t last_window_ms_ = 0;
   uint32_t last_infer_ms_ = 0;
-  uint32_t scripted_window_ = 0;
-  float scripted_scores_[ULTRON_NUM_CLASSES]{};
   Stats stats_{};
 };
 

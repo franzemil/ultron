@@ -2,18 +2,27 @@
 
 > Dashboard only — the per-spec `.status` file is the single source of truth.
 > Feature numbers come from the filesystem: highest prefix in `specs/` + 1.
-> Milestones 1–5 sequence the work ([PLAN.md](../PLAN.md)); FR/NFR IDs are **global**
-> across all milestone specs.
+> FR/NFR/US/D/Q IDs are **global** and are never renumbered; v1 continues the sequence
+> from the archived specs (FR-039, NFR-012, US-010, D-014, Q-016).
 
-| Spec | Title | Milestone | Status |
-|---|---|---|---|
-| [001](specs/001-can-hear/requirements.md) | Can Hear — CLI, dataset tooling, recorder utilities, MFCC parity | Milestone 1 — Can hear | `tasks:approved` |
-| [002](specs/002-can-think/requirements.md) | Can Think — features, subset training (la+lb), host TFLite test, export + parity gate | Milestone 2 — Can think | `tasks:approved` |
-| [003](specs/003-can-act/requirements.md) | Can Act — XIAO only: staged console → audio → 2 direct relays | Milestone 3 — Can act | `tasks:approved` |
-| [006](specs/006-can-act-full/requirements.md) | Can Act Full — companion SuperMini 9 relays + command rollout (stub) | Milestone 6 — Can act full | `requirements:draft` |
+## Active
 
-Approval order: 001 → 002 → 003 → 006 (owner decision 2026-11-26: Orange Pi removed; 004/005 deleted — previous order was 001 → 002 → 003 → 006 → 004 → 005, with Orange Pi in
-the final phase; companion SuperMini stack + rollout in 006). **No open questions remain in any
-approved spec** (Q-011 resolved 2026-11-19; Q-014 resolved 2026-11-21; US-002's Pi pass moved to
-005). Task-level dependencies and the derived critical path:
-[CRITICAL-PATH.md](CRITICAL-PATH.md).
+| Spec | Title | Status |
+|---|---|---|
+| [007](specs/007-simple-pipeline/requirements.md) | Simple Pipeline — batch capture (host + device) → train → export to the UltronVoice Arduino library | `tasks:approved` |
+
+## Archived (historical record — 2026-11-27)
+
+Moved to [`archive/specs/`](archive/specs/) when the product was reduced to the three-step
+pipeline. Do not implement from these specs.
+
+| Spec | Title |
+|---|---|
+| [001](archive/specs/001-can-hear/requirements.md) | Can Hear — CLI, dataset tooling, recorder utilities, MFCC parity |
+| [002](archive/specs/002-can-think/requirements.md) | Can Think — features, subset training, host TFLite test, export + parity gate |
+| [003](archive/specs/003-can-act/requirements.md) | Can Act — XIAO-only staged console → audio → 2 direct relays |
+| [006](archive/specs/006-can-act-full/requirements.md) | Can Act Full — companion SuperMini 9 relays + command rollout (stub) |
+| — | [CRITICAL-PATH.md](archive/specs/CRITICAL-PATH.md) — old task dependency graph |
+
+Approval order: 007 remains the only active gate. The simplification proposal that produced this
+scope is kept at [SIMPLIFY-PLAN.md](SIMPLIFY-PLAN.md).
