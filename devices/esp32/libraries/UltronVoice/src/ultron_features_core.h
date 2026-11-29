@@ -50,6 +50,12 @@ void ultron_dc_correct(const int16_t *in, size_t n, double mean, int16_t *out);
 int ultron_window_to_mfcc(const mfcc_ctx_t *ctx, const int16_t *window, size_t window_len,
                           float *out);
 
+/* One DC-corrected frame → this profile's coefficients (ULTRON_NUM_COEFFS of
+ * them), chosen by ULTRON_FEATURE_KIND: logmel for kind 1, base MFCC otherwise.
+ * The ring-buffer path must use this instead of mfcc_compute(), or a 40-coeff
+ * model is fed 13 values and 27 zeros per frame. */
+int ultron_frame_features(const mfcc_ctx_t *ctx, const int16_t *frame, float *out);
+
 /* int8 quantization exactly as the exporter's reference interpreter does it
  * (export.py → _run_tflite): round(x / scale) + zero_point, clipped to int8.
  * round() there is numpy's half-to-even, so nearbyint() is the matching C call. */

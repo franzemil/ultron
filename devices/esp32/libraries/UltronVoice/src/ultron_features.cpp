@@ -103,7 +103,9 @@ bool FeatureExtractor::buildWindowInt8(float scale, int zero_point, int8_t *out)
       memcpy(g_frame + head, g_ring, (kFrameSamples - head) * sizeof(int16_t));
     }
     ultron_dc_correct(g_frame, kFrameSamples, mean, g_frame);
-    if (mfcc_compute(mfcc_, g_frame, g_mfcc + f * kCoeffs) != 0) {
+    /* Profile-aware: logmel for kind 1, base MFCC otherwise. Using mfcc_compute()
+     * directly here fed 13 coefficients into a 40-wide stride. */
+    if (ultron_frame_features(mfcc_, g_frame, g_mfcc + f * kCoeffs) != 0) {
       hop_ready_ = false;
       return false;
     }

@@ -36,6 +36,15 @@ void ultron_dc_correct(const int16_t *in, size_t n, double mean, int16_t *out) {
 static float s_base[ULTRON_WINDOW_FRAMES * ULTRON_MFCC_BASE_COEFFS];
 #endif
 
+int ultron_frame_features(const mfcc_ctx_t *ctx, const int16_t *frame, float *out) {
+  if (ctx == NULL || frame == NULL || out == NULL) return -1;
+#if ULTRON_FEATURE_KIND == 1
+  return mfcc_compute_logmel(ctx, frame, out);
+#else
+  return mfcc_compute_n(ctx, frame, out, ULTRON_MFCC_BASE_COEFFS);
+#endif
+}
+
 int ultron_window_to_mfcc(const mfcc_ctx_t *ctx, const int16_t *window, size_t window_len,
                           float *out) {
   if (ctx == NULL || window == NULL || out == NULL) return -1;
