@@ -63,3 +63,32 @@ Ship **logmel40** (mean+max pooling): 98.57% hold-out accuracy, perfect gi/gd, 1
 
 Profiles are selectable with `uv run ultron train --profile <name>`; `ultron export` writes the matching `ultron_profile.h`.
 Report generated from `build/benchmark/report.json` plus `/tmp/dev_<profile>.log` device captures.
+
+## Library bundle (all models, one compiled)
+
+`uv run ultron export --all` writes every profile into the Arduino library:
+
+```text
+devices/esp32/libraries/UltronVoice/src/
+  models/model_mfcc13.h  model_mfcc26.h  model_logmel40.h
+  models/model_mfcc_delta39.h  model_conv3264.h
+  models/profile_<profile>.h
+  model_data.h        -> #include "models/model_logmel40.h"
+  ultron_profile.h    -> #include "models/profile_logmel40.h"
+```
+
+Only the selected header is included, so exactly **one** flatbuffer is linked:
+
+| selected | flash |
+|---|---|
+| `mfcc13` | 639,013 B |
+| `logmel40` | 640,425 B |
+
+Switch without retraining or reconverting:
+
+```bash
+uv run ultron export --select mfcc13
+uv run ultron export --select logmel40   # default
+```
+
+The board currently runs the bundle with **logmel40 selected** (`DBG mem model=11920B`, infer 16 ms, 0 false wakes in the capture).

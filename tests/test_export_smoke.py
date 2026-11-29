@@ -378,6 +378,12 @@ def stub_library_refresh(monkeypatch):
         return _StubRefresh()
 
     monkeypatch.setattr(esp32lib, "refresh", _fake_refresh)
+    # The CLI also writes the model bundle; tests must not touch the repo copy.
+    import ultron.model_bundle as bundle
+
+    monkeypatch.setattr(bundle, "write_profile_header", lambda profile: None)
+    monkeypatch.setattr(bundle, "write_model_header", lambda profile, tflite: None)
+    monkeypatch.setattr(bundle, "select", lambda name: None)
     return calls
 
 

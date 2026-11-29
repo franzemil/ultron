@@ -10,7 +10,7 @@
  * CI guard: tests/test_esp32_config.py re-renders and fails on drift.
  *
  * config sha256 : 05422d46c18f6b7220f4b4decb8c6d812e53360ba4dad5afbf567927d4afb7c7
- * library version: 0.2.15  (library.properties, bumped by gen_esp32_library.py)
+ * library version: 0.2.19  (library.properties, bumped by gen_esp32_library.py)
  * class order   : wake noise lm lb la gd gi
  * order source  : build/labels.json (export artifact)
  * window        : 5.0 s
@@ -20,7 +20,7 @@
 #define ULTRON_CONFIG_H
 
 #define ULTRON_CONFIG_SHA256 "05422d46c18f6b7220f4b4decb8c6d812e53360ba4dad5afbf567927d4afb7c7"
-#define ULTRON_LIBRARY_VERSION "0.2.15"
+#define ULTRON_LIBRARY_VERSION "0.2.19"
 #define ULTRON_CLASS_ORDER_SOURCE "build/labels.json (export artifact)"
 
 /* Frozen class order — the model's output index mapping (spec 002 TD-012). */

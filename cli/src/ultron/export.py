@@ -27,6 +27,60 @@ from ultron_model.export import (
 )
 
 
+def _export_all() -> None:
+    """Export every profile from build/benchmark into the library bundle."""
+    from ultron_model.profiles import PROFILES
+
+    from . import esp32lib, model_bundle
+
+    root = Path("build/benchmark")
+    missing = [
+        name
+        for name in PROFILES
+        if not (root / f"{name}.pt").is_file() or not (root / f"{name}.npz").is_file()
+    ]
+    if missing:
+        typer.secho(
+            "error: missing checkpoints/features for: " + ", ".join(missing) +
+            " — run `uv run ultron benchmark` first",
+            err=True,
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(code=2)
+
+    exported = {}
+    for name, prof in PROFILES.items():
+        gate = 0.90 if name == "conv3264" else 0.99
+        try:
+            result = run_export(
+                root / f"{name}.pt",
+                root / f"{name}.npz",
+                Path("build/models") / name,
+                threshold=gate,
+                max_calibration=1000,
+                max_parity=1000,
+            )
+        except (ParityGateError, ExportError, ExportDepsError) as exc:
+            typer.secho(f"error ({name}): {exc}", err=True, fg=typer.colors.RED)
+            raise typer.Exit(code=1) from exc
+        model_bundle.write_profile_header(prof)
+        model_bundle.write_model_header(prof, result.int8_path)
+        exported[name] = result
+        typer.echo(
+            f"  {name}: {format_bytes(result.int8_bytes):>8}, "
+            f"parity {result.int8_agreement:.2%}"
+        )
+
+    refreshed = esp32lib.refresh(model=exported["logmel40"].int8_path, bump=True)
+    model_bundle.select("logmel40")
+    typer.secho(
+        f"UltronVoice v{refreshed.version_after}: {len(exported)} profiles bundled, "
+        "logmel40 selected",
+        fg=typer.colors.GREEN,
+    )
+    typer.echo("  switch with: uv run ultron export --select <profile>")
+
+
 def export_command(
     checkpoint: Path = typer.Option(
         Path("build/checkpoint.pt"), "--checkpoint", "-c", help="Trained checkpoint."
@@ -51,8 +105,33 @@ def export_command(
     max_parity: int = typer.Option(
         1000, "--max-parity", min=10, help="Parity-set sample cap (>= 10)."
     ),
+    select: str = typer.Option(
+        "", "--select", help="Switch the library's compiled profile (no reconversion)."
+    ),
+    all_models: bool = typer.Option(
+        False, "--all", help="Export every benchmark profile into the library; select logmel40."
+    ),
 ) -> None:
     """Export int8 TFLite and refresh/version the UltronVoice library."""
+    from . import esp32lib, model_bundle
+
+    if select:
+        try:
+            model_bundle.select(select)
+        except FileNotFoundError as exc:
+            typer.secho(f"error: {exc}", fg=typer.colors.RED)
+            raise typer.Exit(code=2) from exc
+        before, after = esp32lib.bump_library("patch")
+        typer.secho(
+            f"UltronVoice v{before} → v{after}: selected profile '{select}'",
+            fg=typer.colors.GREEN,
+        )
+        return
+
+    if all_models:
+        _export_all()
+        return
+
     try:
         result = run_export(
             checkpoint,
@@ -92,7 +171,7 @@ def export_command(
         from ultron_model.train import load_checkpoint as load_t8_checkpoint
 
         profile = profile_from_checkpoint(load_t8_checkpoint(checkpoint))
-        esp32lib.write_profile(profile)
+        model_bundle.write_profile_header(profile)
     except Exception as exc:  # noqa: BLE001
         typer.secho(f"error: cannot write the feature profile: {exc}", fg=typer.colors.RED)
         raise typer.Exit(code=2) from exc
@@ -111,8 +190,10 @@ def export_command(
 
     for line in refreshed.summary_lines():
         typer.echo(line)
+    model_bundle.write_model_header(profile, result.int8_path)
+    model_bundle.select(profile.name)
     typer.secho(
-        f"UltronVoice v{refreshed.version_after} ready — "
+        f"UltronVoice v{refreshed.version_after} ready (profile {profile.name}) — "
         "compile devices/esp32/ultron_voice with arduino-cli",
         fg=typer.colors.GREEN,
     )

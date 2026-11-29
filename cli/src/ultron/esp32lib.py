@@ -86,6 +86,19 @@ def bump_version(version: str, level: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
+def bump_library(level: str = "patch") -> tuple[str, str]:
+    """Bump ``library.properties`` and regenerate the config that embeds it."""
+    before = read_version()
+    after = bump_version(before, level)
+    _write_version(after)
+    from . import esp32_config
+
+    esp32_config.DEFAULT_OUT.write_text(
+        esp32_config.generate(library_version=after), encoding="utf-8"
+    )
+    return before, after
+
+
 def _write_version(version: str, path: Path = LIB_PROPERTIES) -> None:
     text = path.read_text(encoding="utf-8")
     new, count = VERSION_RE.subn(f"version={version}\n", text)
@@ -230,6 +243,28 @@ def check(*, model: Path | None = None, placeholder: bool = False,
         problems.append("ultron_config.h")
 
     problems.extend(vendored_sources_stale())
+
+    selector = _current(LIB_SRC / "model_data.h")
+    selected = re.search(r'models/model_([a-z0-9_]+)\.h', selector)
+    if selected:
+        name = selected.group(1)
+        selected_path = LIB_SRC / "models" / f"model_{name}.h"
+        if not selected_path.is_file():
+            problems.append(f"model_data.h selects missing models/model_{name}.h")
+        else:
+            header = selected_path.read_text(encoding="utf-8")
+            match = re.search(r"^#define ULTRON_MODEL_CLASS_COUNT (\d+)$", header, re.MULTILINE)
+            n_config = len(_class_order_of(config_text))
+            if match is None:
+                problems.append(f"models/model_{name}.h missing ULTRON_MODEL_CLASS_COUNT")
+            elif int(match.group(1)) != n_config:
+                problems.append(
+                    f"models/model_{name}.h ({match.group(1)} classes) vs "
+                    f"ultron_config.h ({n_config})"
+                )
+            else:
+                notes.append(f"selected profile: {name} ({match.group(1)} classes)")
+        return (not problems), problems, notes
 
     model_path = _model_path(model, placeholder)
     if model_path.is_file():

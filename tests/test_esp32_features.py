@@ -29,6 +29,8 @@ import numpy as np
 import pytest
 
 from dsp.mfcc import Mfcc
+from ultron.features import _window_features
+from ultron_model.profiles import get_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ESP32_DIR = REPO_ROOT / "devices/esp32/libraries/UltronVoice/src"  # the UltronVoice library now owns the feature pipeline
@@ -42,7 +44,15 @@ SAMPLE_RATE = 16000
 WINDOW_SAMPLES = 32000
 FRAME_LEN = 320
 N_FRAMES = 100
-N_COEFFS = 13
+
+# The library selector decides which profile the firmware compiles. Test the
+# same one: parse model_data.h -> "models/model_<profile>.h".
+import re
+
+_selector = (ESP32_DIR / "model_data.h").read_text(encoding="utf-8")
+_match = re.search(r'models/model_([a-z0-9_]+)\.h', _selector)
+PROFILE = get_profile(_match.group(1) if _match else "mfcc13")
+N_COEFFS = PROFILE.coeffs
 
 # A representative int8 input quantization (the placeholder model's real values:
 # scale 0.0368484, zero_point -9). Both sides use the same numbers, so the test is
@@ -97,10 +107,7 @@ def host_pipeline(window: np.ndarray, mfcc: Mfcc) -> np.ndarray:
     offset = samples.mean()
     corrected = np.clip(np.rint(samples - offset), -32768, 32767).astype(np.int16)
 
-    features = np.empty((N_FRAMES, N_COEFFS), dtype=np.float32)
-    for i in range(N_FRAMES):
-        frame = corrected[i * FRAME_LEN : (i + 1) * FRAME_LEN]
-        features[i] = mfcc.compute(frame)
+    features = _window_features(corrected, mfcc, PROFILE)
 
     quantized = np.clip(np.round(features / SCALE) + ZERO_POINT, -128, 127).astype(np.int8)
     return quantized.reshape(-1)
@@ -252,8 +259,8 @@ int main(int argc, char **argv) {
     if (argc != 4) return 2;
     const int frames = atoi(argv[1]);
     const int coeffs = atoi(argv[2]);
-    static int8_t nwc[64 * 32];
-    static int8_t ncw[64 * 32];
+    static int8_t nwc[128 * 64];
+    static int8_t ncw[128 * 64];
     FILE *in = fopen(argv[3], "rb");
     if (!in) return 3;
     if (fread(nwc, 1, (size_t)frames * coeffs, in) != (size_t)frames * coeffs) return 4;
