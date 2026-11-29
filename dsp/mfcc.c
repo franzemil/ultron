@@ -129,7 +129,7 @@ mfcc_ctx_t *mfcc_init(int sample_rate)
     ctx->frame_len = MFCC_FRAME_LEN;
     ctx->fft_size = MFCC_FFT_SIZE;
     ctx->num_filters = MFCC_NUM_FILTERS;
-    ctx->num_coeffs = MFCC_NUM_COEFFS;
+    ctx->num_coeffs = MFCC_MAX_COEFFS;
 
     int nfft = ctx->fft_size;
     int nfilt = ctx->num_filters;
@@ -216,21 +216,13 @@ fail:
     return NULL;
 }
 
-int mfcc_compute(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs)
+static int compute_mel(const mfcc_ctx_t *ctx, const int16_t *frame, float *energies)
 {
-    if (!ctx || !frame || !coeffs) {
-        return -1;
-    }
-
     int nfft = ctx->fft_size;
     int nspec = nfft / 2 + 1;
     int nfilt = ctx->num_filters;
-    int ncoef = ctx->num_coeffs;
     int flen = ctx->frame_len;
 
-    /* 1. DC offset / pre-emphasis + framing. Convert int16 -> float, apply
-     * pre-emphasis y[n] = x[n] - 0.97*x[n-1] (x[-1] treated as 0), then
-     * Hamming window, zero-padded into FFT scratch. */
     cmplx_t *fft = ctx->fft_scratch;
     float prev = 0.0f;
     for (int i = 0; i < flen; i++) {
@@ -245,7 +237,6 @@ int mfcc_compute(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs)
         fft[i].im = 0.0f;
     }
 
-    /* 2. FFT -> power spectrum (one-sided magnitude squared). */
     fft_execute(fft, nfft, 0);
     for (int k = 0; k < nspec; k++) {
         float re = fft[k].re;
@@ -253,41 +244,45 @@ int mfcc_compute(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs)
         ctx->spectrum[k] = re * re + im * im;
     }
 
-    /* 3. Mel filterbank energies into a stack buffer.
-     *
-     * Firmware constraint (spec 003 T12): no dynamic allocation on the
-     * inference path. This used to malloc()/free() one 40-float buffer per
-     * frame — i.e. 100 allocations per classified window, from the audio loop.
-     * 40 floats = 160 B, so a stack array is both smaller and deterministic;
-     * the arithmetic below is unchanged, and the host/Pi builds see byte-identical
-     * coefficients (tests/test_dsp_parity.py pins that). */
-    float energies[MFCC_NUM_FILTERS];
-    if (nfilt > MFCC_NUM_FILTERS) {
-        return -1;
-    }
     for (int m = 0; m < nfilt; m++) {
         float e = 0.0f;
         for (int k = 0; k < nspec; k++) {
             e += ctx->spectrum[k] * ctx->filterbank[(size_t)m * nspec + (size_t)k];
         }
-        energies[m] = e;
-    }
-
-    /* 4. Log (with floor), in place. */
-    for (int m = 0; m < nfilt; m++) {
-        float e = energies[m];
         energies[m] = logf(e > LOG_EPS ? e : LOG_EPS);
     }
+    return 0;
+}
 
-    /* 5. DCT-II -> first ncoef MFCC coefficients. */
-    for (int k = 0; k < ncoef; k++) {
+int mfcc_compute_n(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs, int ncoeffs)
+{
+    if (!ctx || !frame || !coeffs || ncoeffs < 1 || ncoeffs > ctx->num_coeffs) {
+        return -1;
+    }
+    float energies[MFCC_NUM_FILTERS];
+    if (compute_mel(ctx, frame, energies) != 0) return -1;
+    int nfilt = ctx->num_filters;
+    for (int k = 0; k < ncoeffs; k++) {
         float acc = 0.0f;
         for (int n = 0; n < nfilt; n++) {
             acc += ctx->dct[(size_t)k * nfilt + (size_t)n] * energies[n];
         }
         coeffs[k] = acc;
     }
+    return 0;
+}
 
+int mfcc_compute(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs)
+{
+    return mfcc_compute_n(ctx, frame, coeffs, MFCC_NUM_COEFFS);
+}
+
+int mfcc_compute_logmel(const mfcc_ctx_t *ctx, const int16_t *frame, float *out)
+{
+    if (!ctx || !frame || !out) return -1;
+    float energies[MFCC_NUM_FILTERS];
+    if (compute_mel(ctx, frame, energies) != 0) return -1;
+    for (int m = 0; m < ctx->num_filters; m++) out[m] = energies[m];
     return 0;
 }
 

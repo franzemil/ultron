@@ -31,6 +31,11 @@ void ultron_dc_correct(const int16_t *in, size_t n, double mean, int16_t *out) {
   }
 }
 
+#if ULTRON_FEATURE_KIND == 2
+/* Delta profile scratch: 100 x 13 base MFCC frames (5.2 KB, static). */
+static float s_base[ULTRON_WINDOW_FRAMES * ULTRON_MFCC_BASE_COEFFS];
+#endif
+
 int ultron_window_to_mfcc(const mfcc_ctx_t *ctx, const int16_t *window, size_t window_len,
                           float *out) {
   if (ctx == NULL || window == NULL || out == NULL) return -1;
@@ -41,9 +46,48 @@ int ultron_window_to_mfcc(const mfcc_ctx_t *ctx, const int16_t *window, size_t w
 
   for (size_t f = 0; f < ULTRON_WINDOW_FRAMES; f++) {
     ultron_dc_correct(window + f * ULTRON_FRAME_SAMPLES, ULTRON_FRAME_SAMPLES, mean, frame);
-    float *coeffs = out + f * ULTRON_NUM_COEFFS;
-    if (mfcc_compute(ctx, frame, coeffs) != 0) return -3;
+#if ULTRON_FEATURE_KIND == 1
+    if (mfcc_compute_logmel(ctx, frame, out + f * ULTRON_NUM_COEFFS) != 0) return -3;
+#elif ULTRON_FEATURE_KIND == 2
+    if (mfcc_compute_n(ctx, frame, s_base + f * ULTRON_MFCC_BASE_COEFFS,
+                       ULTRON_MFCC_BASE_COEFFS) != 0) return -3;
+#else
+    if (mfcc_compute_n(ctx, frame, out + f * ULTRON_NUM_COEFFS,
+                       ULTRON_MFCC_BASE_COEFFS) != 0) return -3;
+#endif
   }
+
+#if ULTRON_FEATURE_KIND == 2
+  /* Delta + delta-delta (N=2), edges clamped. Must match features.py. */
+  const int base = ULTRON_MFCC_BASE_COEFFS;
+  const float denom = 10.0f; /* 2 * (1^2 + 2^2) */
+  static float s_delta[ULTRON_WINDOW_FRAMES * ULTRON_MFCC_BASE_COEFFS];
+  for (int t = 0; t < ULTRON_WINDOW_FRAMES; t++) {
+    for (int k = 0; k < base; k++) {
+      float acc = 0.0f;
+      for (int d = 1; d <= 2; d++) {
+        const int prev = t - d < 0 ? 0 : t - d;
+        const int next = t + d >= ULTRON_WINDOW_FRAMES ? ULTRON_WINDOW_FRAMES - 1 : t + d;
+        acc += (float)d * (s_base[next * base + k] - s_base[prev * base + k]);
+      }
+      s_delta[t * base + k] = acc / denom;
+    }
+  }
+  for (int t = 0; t < ULTRON_WINDOW_FRAMES; t++) {
+    for (int k = 0; k < base; k++) {
+      float acc = 0.0f;
+      for (int d = 1; d <= 2; d++) {
+        const int prev = t - d < 0 ? 0 : t - d;
+        const int next = t + d >= ULTRON_WINDOW_FRAMES ? ULTRON_WINDOW_FRAMES - 1 : t + d;
+        acc += (float)d * (s_delta[next * base + k] - s_delta[prev * base + k]);
+      }
+      const int o = t * ULTRON_NUM_COEFFS;
+      out[o + k] = s_base[t * base + k];
+      out[o + base + k] = s_delta[t * base + k];
+      out[o + 2 * base + k] = acc / denom;
+    }
+  }
+#endif
   return 0;
 }
 

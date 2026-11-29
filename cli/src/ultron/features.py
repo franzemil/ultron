@@ -49,6 +49,8 @@ except ImportError:  # pragma: no cover — only hit via the console script
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from dsp.mfcc import Mfcc
 
+from ultron_model.profiles import DEFAULT_PROFILE, Profile, get_profile
+
 SAMPLE_RATE = 16000
 FRAME_LEN = 320                 # 20 ms frame
 NUM_COEFFS = 13
@@ -115,13 +117,36 @@ def _window_starts(n_samples: int) -> list[int]:
     return list(range(0, last + 1, HOP_LEN))
 
 
-def _window_features(window: np.ndarray, mfcc: Mfcc) -> np.ndarray:
-    """(WINDOW_FRAMES, NUM_COEFFS) float32 for one window, via the C binding."""
-    out = np.empty((WINDOW_FRAMES, NUM_COEFFS), dtype=np.float32)
+def _window_features(window: np.ndarray, mfcc: Mfcc, profile: Profile) -> np.ndarray:
+    """(WINDOW_FRAMES, profile.coeffs) float32 for one window, via the C binding."""
+    base = np.empty((WINDOW_FRAMES, profile.base_coeffs), dtype=np.float32)
     for i in range(WINDOW_FRAMES):
         frame = window[i * FRAME_LEN : (i + 1) * FRAME_LEN]
-        out[i] = mfcc.compute(frame)
-    return out
+        if profile.feature == "logmel":
+            base[i] = mfcc.compute_logmel(frame)
+        else:
+            base[i] = mfcc.compute(frame, ncoeffs=profile.base_coeffs)
+    if profile.feature != "mfcc_delta":
+        return base
+
+    # Delta + delta-delta over the 100-frame window (N=2 regression).
+    n = 2
+    denom = 2.0 * sum(i * i for i in range(1, n + 1))
+    delta = np.zeros_like(base)
+    for t in range(WINDOW_FRAMES):
+        for d in range(1, n + 1):
+            prev = base[max(0, t - d)]
+            nxt = base[min(WINDOW_FRAMES - 1, t + d)]
+            delta[t] += d * (nxt - prev)
+        delta[t] /= denom
+    delta2 = np.zeros_like(base)
+    for t in range(WINDOW_FRAMES):
+        for d in range(1, n + 1):
+            prev = delta[max(0, t - d)]
+            nxt = delta[min(WINDOW_FRAMES - 1, t + d)]
+            delta2[t] += d * (nxt - prev)
+        delta2[t] /= denom
+    return np.concatenate((base, delta, delta2), axis=1).astype(np.float32)
 
 
 def collect_clips(
@@ -194,8 +219,10 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _clip_rows(root: Path, label: str, clip_paths, mfcc: Mfcc) -> tuple[list[_Row], list[str]]:
-    """Rows for the given clips: DC-corrected C-MFCC windows + NaN failures."""
+def _clip_rows(
+    root: Path, label: str, clip_paths, mfcc: Mfcc, profile: Profile
+) -> tuple[list[_Row], list[str]]:
+    """Rows for the given clips: DC-corrected profile features + NaN failures."""
     rows: list[_Row] = []
     nan_failures: list[str] = []
     for path in clip_paths:
@@ -207,7 +234,7 @@ def _clip_rows(root: Path, label: str, clip_paths, mfcc: Mfcc) -> tuple[list[_Ro
                 window[: len(samples)] = samples
             else:
                 window = samples[start : start + WINDOW_LEN]
-            feats = _window_features(window, mfcc)
+            feats = _window_features(window, mfcc, profile)
             if np.isnan(feats).any():
                 nan_failures.append(f"{rel} @ {start / SAMPLE_RATE:.2f}s")
                 continue
@@ -267,6 +294,7 @@ def build_archive(
     out_path: Path | str = "build/features.npz",
     mfcc: Optional[Mfcc] = None,
     *,
+    profile: Profile | str = DEFAULT_PROFILE,
     include_augmented: bool = False,
     augmented_ratio: float = 0.70,
 ) -> dict:
@@ -278,6 +306,7 @@ def build_archive(
     """
     root = Path(dataset_root)
     out = Path(out_path)
+    prof = get_profile(profile) if isinstance(profile, str) else profile
 
     clips = collect_clips(root, include_augmented=include_augmented)
     if not clips:
@@ -294,7 +323,7 @@ def build_archive(
 
     try:
         for label, path in clips:
-            clip_rows, nan = _clip_rows(root, label, [path], mfcc)
+            clip_rows, nan = _clip_rows(root, label, [path], mfcc, prof)
             rows.extend(clip_rows)
             nan_failures.extend(nan)
     finally:
@@ -334,6 +363,8 @@ def extract_holdout(
     dataset_root: Path | str = "dataset",
     labels: Optional[set[str]] = None,
     mfcc: Optional[Mfcc] = None,
+    *,
+    profile: Profile | str = DEFAULT_PROFILE,
 ) -> dict:
     """Extract fresh hold-out windows from ``dataset/holdout/<label>/``.
 
@@ -343,6 +374,7 @@ def extract_holdout(
     """
     root = Path(dataset_root)
     base = root / "holdout"
+    prof = get_profile(profile) if isinstance(profile, str) else profile
     if not base.is_dir():
         raise FeaturesError(f"no fresh hold-out directory: {base}")
 
@@ -365,7 +397,7 @@ def extract_holdout(
             if not wavs:
                 continue
             clip_counts[label] = len(wavs)
-            clip_rows, nan = _clip_rows(root, label, wavs, mfcc)
+            clip_rows, nan = _clip_rows(root, label, wavs, mfcc, prof)
             rows.extend(clip_rows)
             nan_failures.extend(nan)
     finally:

@@ -87,6 +87,16 @@ def export_command(
 
     from . import esp32lib  # local import: keeps `ultron export --help` light
 
+    try:
+        from ultron_model.profiles import profile_from_checkpoint
+        from ultron_model.train import load_checkpoint as load_t8_checkpoint
+
+        profile = profile_from_checkpoint(load_t8_checkpoint(checkpoint))
+        esp32lib.write_profile(profile)
+    except Exception as exc:  # noqa: BLE001
+        typer.secho(f"error: cannot write the feature profile: {exc}", fg=typer.colors.RED)
+        raise typer.Exit(code=2) from exc
+
     typer.secho("refreshing the UltronVoice Arduino library…", fg=typer.colors.CYAN)
     try:
         refreshed = esp32lib.refresh(model=result.int8_path, bump=True)

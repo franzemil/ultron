@@ -93,19 +93,19 @@ def inspect_model(model_bytes: bytes) -> dict:
     output_detail = interpreter.get_output_details()[0]
     in_shape = tuple(int(d) for d in input_detail["shape"])
     out_shape = tuple(int(d) for d in output_detail["shape"])
+    input_nwc = len(in_shape) == 3 and in_shape[1] == EXPECTED_FRAMES
+    input_ncw = len(in_shape) == 3 and in_shape[2] == EXPECTED_FRAMES
+    frames = in_shape[1] if input_nwc else (in_shape[2] if input_ncw else None)
+    coeffs = in_shape[2] if input_nwc else (in_shape[1] if input_ncw else None)
     info.update(
         verified=True,
         dtype=str(input_detail["dtype"].__name__),
         input_shape=in_shape,
-        input_nwc=in_shape[1:] == (EXPECTED_FRAMES, EXPECTED_COEFFS),
-        input_ncw=in_shape[1:] == (EXPECTED_COEFFS, EXPECTED_FRAMES),
+        input_nwc=input_nwc,
+        input_ncw=input_ncw,
         output_shape=out_shape,
-        frames=in_shape[1] if in_shape[1:] == (EXPECTED_FRAMES, EXPECTED_COEFFS) else (
-            in_shape[2] if len(in_shape) == 3 else None
-        ),
-        coeffs=in_shape[2] if in_shape[1:] == (EXPECTED_FRAMES, EXPECTED_COEFFS) else (
-            in_shape[1] if len(in_shape) == 3 else None
-        ),
+        frames=frames,
+        coeffs=coeffs,
         n_classes=out_shape[-1] if len(out_shape) == 2 else None,
     )
     return info
@@ -150,12 +150,14 @@ def render(
     w(f" * provenance   : {provenance}")
     w(f" * classes      : {' '.join(classes)}")
     if info.get("verified"):
-        layout = "NWC [1,100,13]" if info.get("input_nwc") else "NCW [1,13,100]"
+        layout = f"NWC [1,100,{info.get('coeffs')}]" if info.get("input_nwc") else (
+            f"NCW [1,{info.get('coeffs')},100]"
+        )
         w(f" * input        : {info.get('input_shape')} {info.get('dtype')} — {layout}")
         w(f" * output       : {info.get('output_shape')}")
     else:
         w(" * input/output : NOT verified at generation time (tensorflow absent) —")
-        w(" *                the firmware validates [1,100,13] int8 at boot instead.")
+        w(" *                the firmware validates the shape at boot instead.")
     w(" */")
     w("")
     w("#ifndef ULTRON_MODEL_DATA_H")
@@ -164,8 +166,8 @@ def render(
     w(f"#define ULTRON_MODEL_PLACEHOLDER {1 if placeholder else 0}")
     w(f'#define ULTRON_MODEL_PROVENANCE "{provenance}"')
     w(f'#define ULTRON_MODEL_SHA256 "{sha}"')
-    w(f"#define ULTRON_MODEL_FRAMES {EXPECTED_FRAMES}")
-    w(f"#define ULTRON_MODEL_COEFFS {EXPECTED_COEFFS}")
+    w(f"#define ULTRON_MODEL_FRAMES {info.get('frames') or EXPECTED_FRAMES}")
+    w(f"#define ULTRON_MODEL_COEFFS {info.get('coeffs') or EXPECTED_COEFFS}")
     w(f"#define ULTRON_MODEL_CLASS_COUNT {len(classes)}")
     w(f"static const char *const ULTRON_MODEL_CLASSES[{len(classes)}] = {{" +
       ", ".join(f'"{c}"' for c in classes) + "};")
@@ -209,11 +211,14 @@ def generate(
     classes = read_config_classes(config_path)
     info = inspect_model(model_bytes)
     if info.get("verified"):
+        if info.get("frames") != EXPECTED_FRAMES:
+            raise ModelDataError(
+                f"{model_path}: input frames {info.get('frames')} != {EXPECTED_FRAMES}"
+            )
         if not (info.get("input_nwc") or info.get("input_ncw")):
             raise ModelDataError(
                 f"{model_path}: input signature {info.get('input_shape')} is neither "
-                f"[1, {EXPECTED_FRAMES}, {EXPECTED_COEFFS}] (NWC) nor "
-                f"[1, {EXPECTED_COEFFS}, {EXPECTED_FRAMES}] (NCW) — spec 002 TD-006"
+                f"NWC [1,{EXPECTED_FRAMES},C] nor NCW [1,C,{EXPECTED_FRAMES}]"
             )
         if info.get("n_classes") != len(classes):
             raise ModelDataError(

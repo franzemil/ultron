@@ -25,6 +25,7 @@ import typer
 from ultron.augment import build_augmented
 from ultron.dataset import REGISTRY_IDS, validate, validate_registry
 from ultron.features import FeaturesError, build_archive, extract_holdout
+from ultron_model.profiles import PROFILES, get_profile
 DEFAULT_LABELS = "wake,noise,la,lb"
 DEFAULT_THRESHOLD = 0.80
 DEFAULT_MARGIN = 0.10
@@ -56,6 +57,11 @@ def train_command(
     ),
     labels: str = typer.Option(
         DEFAULT_LABELS, "--labels", help="Comma-separated class set to train."
+    ),
+    profile: str = typer.Option(
+        "mfcc13",
+        "--profile",
+        help=f"Feature/model profile: {', '.join(PROFILES)}.",
     ),
     archive_out: Path = typer.Option(
         Path("build/features.npz"), "--archive-out", help="Feature archive output."
@@ -112,6 +118,10 @@ def train_command(
     from ultron_model import train as t8
 
     classes = _parse_labels(labels)
+    try:
+        prof = get_profile(profile)
+    except ValueError as exc:
+        _fail(exc)
 
     ok, errors = validate_registry(registry)
     if not ok:
@@ -141,6 +151,7 @@ def train_command(
         summary = build_archive(
             dataset_root=dataset,
             out_path=archive_out,
+            profile=prof,
             include_augmented=augment,
             augmented_ratio=augment_ratio,
         )
@@ -150,6 +161,7 @@ def train_command(
     typer.echo(
         f"features: {summary['n_clips']} clips → {summary['n_rows']} windows → {archive_out}"
     )
+    typer.echo(f"  profile: {prof.name} ({prof.feature}, {prof.coeffs} coeffs, {prof.arch})")
     if augment:
         typer.echo(
             f"  augmented windows: {summary.get('augmented_rows', 0)} "
@@ -171,7 +183,7 @@ def train_command(
     holdout: Optional[dict] = None
     if (dataset / "holdout").is_dir():
         try:
-            holdout = extract_holdout(dataset, set(classes))
+            holdout = extract_holdout(dataset, set(classes), profile=prof)
         except FeaturesError as exc:
             typer.secho(f"warning: hold-out ignored ({exc})", err=True, fg=typer.colors.YELLOW)
 
@@ -187,6 +199,7 @@ def train_command(
             patience=patience,
             classes=classes,
             min_originals=min_originals,
+            profile=prof.name,
         )
         t8.write_checkpoint(out_checkpoint, checkpoint)
         t8.write_json(out_report, report)

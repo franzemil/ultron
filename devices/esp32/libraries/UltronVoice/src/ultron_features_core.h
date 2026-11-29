@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "mfcc.h" /* shared C MFCC library (spec 001) — single source of truth */
+#include "ultron_profile.h" /* generated feature/model profile */
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,9 +31,8 @@ extern "C" {
 
 #define ULTRON_WINDOW_FRAMES 100 /* 2.0 s analysis window */
 #define ULTRON_FRAME_SAMPLES 320 /* 20 ms frame @ 16 kHz */
-#define ULTRON_NUM_COEFFS 13
 #define ULTRON_WINDOW_SAMPLES (ULTRON_WINDOW_FRAMES * ULTRON_FRAME_SAMPLES) /* 32000 */
-#define ULTRON_FEATURE_COUNT (ULTRON_WINDOW_FRAMES * ULTRON_NUM_COEFFS)     /* 1300 */
+#define ULTRON_FEATURE_COUNT (ULTRON_WINDOW_FRAMES * ULTRON_NUM_COEFFS)
 
 /* Mean of a window — the DC offset the host's `dataset dcfix` removes per clip.
  * On device the window *is* the clip, so the correction is per window. */

@@ -329,10 +329,14 @@ def load_checkpoint(path: Path | str):
 
     ckpt = t8_load_checkpoint(path)
     classes = [str(c) for c in ckpt["classes"]]
-    model = KwsNet(num_classes=len(classes))
+    model = KwsNet(
+        num_classes=len(classes),
+        num_coeffs=ckpt.get("in_coeffs", N_MFCC),
+        arch=ckpt.get("arch", "base"),
+    )
     model.load_state_dict(ckpt["model_state"])
     model.eval()
-    return model, classes
+    return model, classes, ckpt
 
 
 # ── Conversion pipeline (lazy heavy imports) ─────────────────────────────────
@@ -345,7 +349,7 @@ def _predict_torch(model, features_nwc: np.ndarray) -> np.ndarray:
     return predict_probs(model, features_nwc)
 
 
-def _run_tflite(model_bytes: bytes, features_nwc: np.ndarray) -> np.ndarray:
+def _run_tflite(model_bytes: bytes, features_nwc: np.ndarray, num_coeffs: int = N_MFCC) -> np.ndarray:
     """Run a TFLite flatbuffer over NWC-archived features → (N, C) float scores.
 
     Quantizes/dequantizes int8 in/out models with the model's own scales.
@@ -356,9 +360,9 @@ def _run_tflite(model_bytes: bytes, features_nwc: np.ndarray) -> np.ndarray:
     input_detail, output_detail = interpreter.get_input_details()[0], interpreter.get_output_details()[0]
 
     in_shape = tuple(input_detail["shape"])
-    if in_shape[1:] == (N_FRAMES, N_MFCC):  # NWC — feed archive rows as-is
+    if in_shape[1:] == (N_FRAMES, num_coeffs):  # NWC — feed archive rows as-is
         feed = features_nwc
-    elif in_shape[1:] == (N_MFCC, N_FRAMES):  # NCW
+    elif in_shape[1:] == (num_coeffs, N_FRAMES):  # NCW
         feed = features_nwc.transpose(0, 2, 1)
     else:
         raise ExportError(f"unexpected TFLite input signature {in_shape}")
@@ -393,6 +397,7 @@ def export_tflite(
     max_calibration: int = 200,
     max_parity: int = 1000,
     parity_features: np.ndarray | None = None,
+    num_coeffs: int = N_MFCC,
     opset: int = 17,
 ) -> ExportResult:
     """Export a trained model to int8 + float16 TFLite with the parity gate.
@@ -415,7 +420,7 @@ def export_tflite(
         raise LabelsOrderError(f"invalid frozen class order: {frozen}")
 
     # model output width must match the frozen class order
-    dummy = _predict_torch(model, np.zeros((1, N_FRAMES, N_MFCC), dtype=np.float32))
+    dummy = _predict_torch(model, np.zeros((1, N_FRAMES, num_coeffs), dtype=np.float32))
     n_classes = dummy.shape[1]
     if n_classes != len(frozen):
         raise ExportError(
@@ -434,7 +439,7 @@ def export_tflite(
         warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)
         torch.onnx.export(
             model,
-            torch.zeros(1, N_FRAMES, N_MFCC),
+            torch.zeros(1, N_FRAMES, num_coeffs),
             str(onnx_path),
             opset_version=opset,
             dynamo=False,
@@ -470,7 +475,7 @@ def export_tflite(
     float_bytes = float_converter.convert()
     float_input = tf.lite.Interpreter(model_content=float_bytes).get_input_details()[0]
     input_shape = tuple(int(d) for d in float_input["shape"])
-    if input_shape[1:] not in ((N_FRAMES, N_MFCC), (N_MFCC, N_FRAMES)):
+    if input_shape[1:] not in ((N_FRAMES, num_coeffs), (num_coeffs, N_FRAMES)):
         raise ExportError(f"unexpected float TFLite input signature {input_shape}")
 
     # 3. full-int8 quantization with training features as representative data
@@ -493,7 +498,7 @@ def export_tflite(
     parity_idx = sample_indices(len(pool), max_parity)
     parity_features = pool[parity_idx]
     torch_scores = _predict_torch(model, parity_features)
-    int8_scores = _run_tflite(int8_bytes, parity_features)
+    int8_scores = _run_tflite(int8_bytes, parity_features, num_coeffs)
     int8_agreement = argmax_agreement(torch_scores, int8_scores)
 
     # 6. frozen label order → labels.json (+ build/labels.json order check)
@@ -540,7 +545,8 @@ def run_export(
 
     from .train import load_archive
 
-    model, classes = load_checkpoint(checkpoint)
+    model, classes, ckpt = load_checkpoint(checkpoint)
+    num_coeffs = int(ckpt.get("in_coeffs", N_MFCC))
     archive = load_archive(features_path)
 
     # labels.json order check, part 1: the archive's label set must equal the
@@ -560,4 +566,5 @@ def run_export(
             if any(str(p).startswith("originals/") for p in archive.paths)
             else None
         ),
+        num_coeffs=num_coeffs,
     )

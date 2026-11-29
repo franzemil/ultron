@@ -51,6 +51,19 @@ class Mfcc:
             POINTER(c_int16),
             POINTER(c_float),
         ]
+        self._lib.mfcc_compute_n.restype = c_int
+        self._lib.mfcc_compute_n.argtypes = [
+            c_void_p,
+            POINTER(c_int16),
+            POINTER(c_float),
+            c_int,
+        ]
+        self._lib.mfcc_compute_logmel.restype = c_int
+        self._lib.mfcc_compute_logmel.argtypes = [
+            c_void_p,
+            POINTER(c_int16),
+            POINTER(c_float),
+        ]
         self._lib.mfcc_free.restype = None
         self._lib.mfcc_free.argtypes = [c_void_p]
 
@@ -58,18 +71,29 @@ class Mfcc:
         if not self._ctx:
             raise RuntimeError("mfcc_init() returned NULL")
 
-    def compute(self, frame):
-        """Compute 13 MFCC coefficients for one 20 ms frame (320 int16 samples).
+    def compute(self, frame, ncoeffs: int = _NUM_COEFFS):
+        """Compute ``ncoeffs`` MFCC coefficients for one 20 ms frame.
 
-        Returns a list of 13 floats. Raises RuntimeError on error.
+        Returns a list of floats. Raises RuntimeError on error.
         """
         if len(frame) != _FRAME_LEN:
             raise ValueError(f"frame must have {_FRAME_LEN} samples, got {len(frame)}")
         in_arr = (c_int16 * _FRAME_LEN)(*[int(v) for v in frame])
-        out_arr = (c_float * _NUM_COEFFS)()
-        ret = self._lib.mfcc_compute(self._ctx, in_arr, out_arr)
+        out_arr = (c_float * ncoeffs)()
+        ret = self._lib.mfcc_compute_n(self._ctx, in_arr, out_arr, ncoeffs)
         if ret != 0:
-            raise RuntimeError("mfcc_compute() failed")
+            raise RuntimeError("mfcc_compute_n() failed")
+        return list(out_arr)
+
+    def compute_logmel(self, frame):
+        """Compute the 40 log-mel filterbank energies for one frame."""
+        if len(frame) != _FRAME_LEN:
+            raise ValueError(f"frame must have {_FRAME_LEN} samples, got {len(frame)}")
+        in_arr = (c_int16 * _FRAME_LEN)(*[int(v) for v in frame])
+        out_arr = (c_float * 40)()
+        ret = self._lib.mfcc_compute_logmel(self._ctx, in_arr, out_arr)
+        if ret != 0:
+            raise RuntimeError("mfcc_compute_logmel() failed")
         return list(out_arr)
 
     def close(self):

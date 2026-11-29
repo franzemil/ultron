@@ -44,6 +44,7 @@ import torch
 from torch import nn
 
 from .model import KwsNet, NUM_COEFFS, NUM_FRAMES
+from .profiles import get_profile
 
 # Design-pinned defaults (design.md "Model").
 SEED = 43
@@ -106,9 +107,9 @@ def load_archive(path: Path | str) -> Archive:
     except Exception as exc:  # noqa: BLE001 — unreadable archives fail loudly
         raise TrainError(f"{path}: cannot read feature archive ({exc})") from exc
 
-    if features.ndim != 3 or features.shape[1:] != (NUM_FRAMES, NUM_COEFFS):
+    if features.ndim != 3 or features.shape[1] != NUM_FRAMES:
         raise TrainError(
-            f"{path}: features must be (N, {NUM_FRAMES}, {NUM_COEFFS}), got {features.shape}"
+            f"{path}: features must be (N, {NUM_FRAMES}, coeffs), got {features.shape}"
         )
     if features.dtype != np.float32:
         features = features.astype(np.float32)
@@ -350,6 +351,8 @@ def train_model(
     batch_size: int = BATCH_SIZE,
     lr: float = LEARNING_RATE,
     patience: int = PATIENCE,
+    num_coeffs: int = NUM_COEFFS,
+    arch: str = "base",
 ) -> tuple[KwsNet, dict]:
     """Train one KwsNet; early-stop on val loss; restore the best weights.
 
@@ -360,7 +363,9 @@ def train_model(
     torch.set_num_threads(1)  # thread-count-independent floats (NFR-006)
     generator = torch.Generator(device="cpu").manual_seed(seed)
 
-    model = KwsNet(num_classes=int(train_y.max()) + 1)
+    model = KwsNet(
+        num_classes=int(train_y.max()) + 1, num_coeffs=num_coeffs, arch=arch
+    )
     criterion = nn.NLLLoss(weight=_class_weights(train_y, model.num_classes))
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
@@ -591,6 +596,7 @@ def run_training(
     patience: int = PATIENCE,
     classes: Optional[Sequence[str]] = None,
     min_originals: Optional[int] = None,
+    profile: str = "mfcc13",
 ) -> tuple[dict, KwsNet, dict]:
     """Full training pass → (report, trained model, checkpoint payload).
 
@@ -604,6 +610,12 @@ def run_training(
     """
     reg = load_registry(registry_path)
     arch = load_archive(archive_path)
+    prof = get_profile(profile)
+    if arch.features.shape[2] != prof.coeffs:
+        raise TrainError(
+            f"{archive_path}: archive has {arch.features.shape[2]} coefficients, "
+            f"profile {prof.name} expects {prof.coeffs} — rebuild features with the same profile"
+        )
 
     features, labels, paths = arch.features, arch.labels, arch.paths
     if classes is not None:
@@ -634,6 +646,8 @@ def run_training(
         batch_size=batch_size,
         lr=lr,
         patience=patience,
+        num_coeffs=prof.coeffs,
+        arch=prof.arch,
     )
 
     val_report = score(model, features[val_idx], y[val_idx], train_classes)
@@ -654,6 +668,8 @@ def run_training(
         "split_hash": arch.split_hash,
         "split_manifest_hash": manifest_hash,
         "class_order": list(train_classes),
+        "profile": prof.name,
+        "feature_kind": prof.feature,
         "hyperparameters": {
             "epochs_max": epochs,
             "batch_size": batch_size,
@@ -680,7 +696,10 @@ def run_training(
         "model_state": {k: v.detach().clone() for k, v in model.state_dict().items()},
         "classes": list(train_classes),
         "in_frames": NUM_FRAMES,
-        "in_coeffs": NUM_COEFFS,
+        "in_coeffs": prof.coeffs,
+        "arch": prof.arch,
+        "profile": prof.name,
+        "feature_kind": prof.feature,
         "seed": seed,
         "split_hash": arch.split_hash,
         "split_manifest_hash": manifest_hash,
@@ -699,7 +718,11 @@ def run_sweep(
     """Sweep the grid against the fresh hold-out → (thresholds.json payload,
     sweep report). Uses the trained checkpoint's frozen class order."""
     classes = list(checkpoint["classes"])
-    model = KwsNet(num_classes=len(classes))
+    model = KwsNet(
+        num_classes=len(classes),
+        num_coeffs=checkpoint.get("in_coeffs", NUM_COEFFS),
+        arch=checkpoint.get("arch", "base"),
+    )
     model.load_state_dict(checkpoint["model_state"])
 
     class_to_idx = {c: i for i, c in enumerate(classes)}

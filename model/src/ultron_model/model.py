@@ -42,15 +42,24 @@ class KwsNet(nn.Module):
     initial 4-class set (design.md "Model").
     """
 
-    def __init__(self, num_classes: int, num_coeffs: int = NUM_COEFFS):
+    def __init__(
+        self,
+        num_classes: int,
+        num_coeffs: int = NUM_COEFFS,
+        arch: str = "base",
+    ):
         super().__init__()
         if num_classes < 2:
             raise ValueError(f"num_classes must be ≥ 2, got {num_classes}")
+        if arch not in ("base", "wide"):
+            raise ValueError(f"arch must be base or wide, got {arch!r}")
         self.num_classes = num_classes
         self.num_coeffs = num_coeffs
-        self.conv1 = nn.Conv1d(num_coeffs, 16, kernel_size=3)
-        self.conv2 = nn.Conv1d(16, 32, kernel_size=3)
-        self.fc1 = nn.Linear(64, 16)
+        self.arch = arch
+        ch1, ch2 = (32, 64) if arch == "wide" else (16, 32)
+        self.conv1 = nn.Conv1d(num_coeffs, ch1, kernel_size=3)
+        self.conv2 = nn.Conv1d(ch1, ch2, kernel_size=3)
+        self.fc1 = nn.Linear(ch2 * 2, 16)
         self.fc2 = nn.Linear(16, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

@@ -173,10 +173,15 @@ def test_nan_feature_row_fails_loudly(dataset: Path, tmp_path: Path, monkeypatch
         def __init__(self, sample_rate: int = SAMPLE_RATE) -> None:
             pass
 
-        def compute(self, frame):
+        def compute(self, frame, ncoeffs: int = 13):
             if not frame.any():  # zero-padded tail of a short clip
-                return [float("nan")] * NUM_COEFFS
-            return [0.0] * NUM_COEFFS
+                return [float("nan")] * ncoeffs
+            return [0.0] * ncoeffs
+
+        def compute_logmel(self, frame):
+            if not frame.any():
+                return [float("nan")] * 40
+            return [0.0] * 40
 
         def close(self) -> None:
             pass

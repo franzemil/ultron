@@ -35,7 +35,8 @@ extern "C" {
 #define MFCC_SAMPLE_RATE 16000
 #define MFCC_FRAME_MS     20
 #define MFCC_FRAME_LEN    320   /* 20 ms @ 16 kHz */
-#define MFCC_NUM_COEFFS   13
+#define MFCC_NUM_COEFFS   13    /* default (mfcc13 profile) */
+#define MFCC_MAX_COEFFS   40    /* context builds DCT rows up to this */
 #define MFCC_NUM_FILTERS  40
 #define MFCC_FFT_SIZE     512
 
@@ -51,6 +52,13 @@ mfcc_ctx_t *mfcc_init(int sample_rate);
  * Returns 0 on success, non-zero on error.
  */
 int mfcc_compute(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs);
+
+/* Compute N MFCC coefficients (N <= MFCC_MAX_COEFFS). Used by profiles that
+ * request 26 coefficients from the same 40-filter front-end. */
+int mfcc_compute_n(const mfcc_ctx_t *ctx, const int16_t *frame, float *coeffs, int ncoeffs);
+
+/* Compute the 40 log-mel filterbank energies (no DCT). */
+int mfcc_compute_logmel(const mfcc_ctx_t *ctx, const int16_t *frame, float *out);
 
 /* Release context and tables. */
 void mfcc_free(mfcc_ctx_t *ctx);

@@ -12,6 +12,7 @@ from .export import export_command
 from .logging import logger, setup_logging
 from .record import collect_command
 from .train import train_command
+from .benchmark import benchmark_command
 
 app = typer.Typer(
     name="ultron",
@@ -28,6 +29,7 @@ app.add_typer(dataset, name="dataset")
 app.command(name="collect")(collect_command)
 app.command(name="train")(train_command)
 app.command(name="export")(export_command)
+app.command(name="benchmark")(benchmark_command)
 
 
 @app.command(name="listen")
