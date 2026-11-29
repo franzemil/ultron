@@ -22,9 +22,9 @@ from typing import Optional
 
 import typer
 
+from ultron.augment import build_augmented
 from ultron.dataset import REGISTRY_IDS, validate, validate_registry
 from ultron.features import FeaturesError, build_archive, extract_holdout
-
 DEFAULT_LABELS = "wake,noise,la,lb"
 DEFAULT_THRESHOLD = 0.80
 DEFAULT_MARGIN = 0.10
@@ -78,7 +78,26 @@ def train_command(
     registry: Path = typer.Option(
         Path("model/registry.json"), "--registry", help="Command registry."
     ),
-    seed: int = typer.Option(42, "--seed", help="RNG seed (reproducibility)."),
+    seed: int = typer.Option(43, "--seed", help="RNG seed (reproducibility)."),
+    augment: bool = typer.Option(
+        True,
+        "--augment/--no-augment",
+        help="Generate/use augmented variants (default: on).",
+    ),
+    augment_variants: int = typer.Option(
+        4,
+        "--augment-variants",
+        min=1,
+        max=4,
+        help="Variants per clip when augmenting (gain_low/gain_high/noise/shift).",
+    ),
+    augment_ratio: float = typer.Option(
+        0.70,
+        "--augment-ratio",
+        min=0.0,
+        max=0.95,
+        help="Share of training windows that come from augmented clips.",
+    ),
     epochs: int = typer.Option(300, "--epochs", help="Maximum epochs."),
     batch_size: int = typer.Option(16, "--batch-size", help="Batch size."),
     lr: float = typer.Option(1e-3, "--lr", help="Adam learning rate."),
@@ -108,14 +127,34 @@ def train_command(
         )
         raise typer.Exit(code=1)
 
+    if augment:
+        try:
+            aug = build_augmented(dataset, seed=seed, variants=augment_variants)
+        except (ValueError, OSError) as exc:
+            _fail(exc)
+        typer.echo(
+            f"augment: {aug['clips']} clips → {aug['written']} new variants "
+            f"({aug['skipped']} already present)"
+        )
+
     try:
-        summary = build_archive(dataset_root=dataset, out_path=archive_out)
+        summary = build_archive(
+            dataset_root=dataset,
+            out_path=archive_out,
+            include_augmented=augment,
+            augmented_ratio=augment_ratio,
+        )
     except FeaturesError as exc:
         _fail(exc)
 
     typer.echo(
         f"features: {summary['n_clips']} clips → {summary['n_rows']} windows → {archive_out}"
     )
+    if augment:
+        typer.echo(
+            f"  augmented windows: {summary.get('augmented_rows', 0)} "
+            f"(target {augment_ratio:.0%} of the mix)"
+        )
     typer.echo(f"  split hash: {summary['split_hash']}")
     for label, count in summary["clips_per_label"].items():
         typer.echo(f"  {label}: {count} clips / {summary['rows_per_label'][label]} windows")

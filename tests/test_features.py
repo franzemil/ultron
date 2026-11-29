@@ -142,6 +142,32 @@ def test_holdout_never_enters_the_archive(dataset: Path, tmp_path: Path) -> None
         assert not any("holdout" in p for p in arch["paths"].tolist())
 
 
+def test_augmented_ratio_caps_the_mix(dataset: Path, tmp_path: Path) -> None:
+    for i in range(8):
+        write_wav(dataset / f"augmented/la/aug_la_{i:02d}.wav", tone(30 + i, 2.0))
+    out = tmp_path / "mix.npz"
+    summary = build_archive(dataset, out, include_augmented=True, augmented_ratio=0.70)
+    with np.load(out) as arch:
+        augmented = [p for p in arch["paths"].tolist() if p.startswith("augmented/")]
+    originals = summary["n_rows"] - summary["augmented_rows"]
+    assert summary["augmented_rows"] == len(augmented) == 2  # 1 original → 2 augmented ≈ 67%
+    assert originals == 8  # the fixture's original windows
+
+
+def test_augmented_only_when_requested(dataset: Path, tmp_path: Path) -> None:
+    write_wav(dataset / "augmented/la/aug_la_dev_01_gain_low.wav", tone(21, 2.0))
+
+    plain = tmp_path / "plain.npz"
+    build_archive(dataset, plain)
+    with np.load(plain) as arch:
+        assert not any(p.startswith("augmented/") for p in arch["paths"].tolist())
+
+    with_aug = tmp_path / "aug.npz"
+    build_archive(dataset, with_aug, include_augmented=True)
+    with np.load(with_aug) as arch:
+        assert any(p.startswith("augmented/") for p in arch["paths"].tolist())
+
+
 def test_nan_feature_row_fails_loudly(dataset: Path, tmp_path: Path, monkeypatch) -> None:
     class PaddedNaNMfcc:
         def __init__(self, sample_rate: int = SAMPLE_RATE) -> None:

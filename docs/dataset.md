@@ -38,6 +38,22 @@ uv run ultron dataset import u.zip --dest /tmp/restore --force
 - Round-trips preserve every WAV byte-for-byte
   (`tests/test_dataset_zip.py`).
 
+## Augmentation (default 70%)
+
+```bash
+uv run ultron train                        # 70% augmented / 30% originals
+uv run ultron train --no-augment           # originals only
+uv run ultron train --augment-ratio 0.50   # explicit mix
+uv run ultron train --augment-variants 2   # fewer variants generated
+```
+
+`build_augmented` writes `dataset/augmented/<label>/aug_<stem>_<tag>.wav` for
+`gain_low`, `gain_high`, `noise` and `shift`, seeded per clip name. Files are
+skipped when present. `originals/` remains the source of truth and the fresh
+hold-out is never augmented. The archive keeps originals and subsamples the
+augmented rows per label so the training mix is `ratio` augmented (0.70
+default).
+
 ## Command registry
 
 `model/registry.json` remains the phrase catalog (wake + 10 commands + noise)

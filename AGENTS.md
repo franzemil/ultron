@@ -31,6 +31,7 @@ Sense**. The library emits events only; relays/actuation are application code ou
    out of scope: there is no second runtime to keep in step, and the removed Pi code is not to be
    reintroduced without an owner decision. Should a second target ever return, it must consume the
    **identical model flatbuffer** and identical event semantics — divergence would be a bug.
-6. **v1 CLI surface (owner decision 2026-11-27)**: `collect`, `train`, `export`, plus the
-   `dataset export/import` data-safety utility. Do not add pipeline commands; grow the model with
-   the same three steps instead.
+6. **v1 CLI surface (owner decision 2026-11-27, extended 2026-11-28)**: `collect`, `train`,
+   `export`, plus `listen` (device console review) and the `dataset export/import` data-safety
+   utility. Always drive the board through `uv run ultron` — do not add pipeline commands; grow
+   the model with the same three steps instead.

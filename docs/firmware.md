@@ -88,6 +88,11 @@ idle → "hey ultron" → play "Escuchando" → 5 s command window
 - The sketch plays the clip, then `voice.flushCapture()` + `voice.restartListeningWindow()` so
   the device never hears itself and the 5 s window starts after playback.
 - `DBG play=<clip> state=start|end` lines confirm playback.
+- Wake guards: 2 consecutive gate windows (500 ms apart) and a ~-44 dBFS RMS silence gate;
+  a sub-threshold wake never refreshes the command timer.
+- Console logging never blocks the loop: every `DBG`/`EVT` write is guarded by
+  `availableForWrite()`, so a connected-but-unread USB port cannot stall inference. Output is
+  simply dropped when nobody is draining it.
 
 ## Batch recorder
 

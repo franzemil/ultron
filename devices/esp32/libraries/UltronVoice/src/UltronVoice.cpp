@@ -17,6 +17,13 @@ constexpr uint8_t kMaxMicFailures = 5;
 /* Room tone / silence gate: ~-44 dBFS RMS. Below this the window cannot wake or
  * command, no matter what the model says. */
 constexpr double kSilenceRms = 200.0;
+
+/* USB-CDC has a bounded write wait, but a connected host that stops reading
+ * makes every println cost up to ~2 s. Only log when the ring has room: the
+ * device must keep listening even when no `ultron listen` is attached. */
+bool consoleWritable(Stream *console, size_t need = 96) {
+  return console != nullptr && console->availableForWrite() >= static_cast<int>(need);
+}
 }  // namespace
 
 /* ── event sink ──────────────────────────────────────────────────────────── */
@@ -27,7 +34,8 @@ void UltronVoice::onEvent(const ultron_event *evt, void *user) {
 
 void UltronVoice::emit(const ultron_event *evt) {
   char line[96];
-  if (ultron_sm_format_event(evt, line, sizeof(line)) > 0) {
+  if (ultron_sm_format_event(evt, line, sizeof(line)) > 0 &&
+      consoleWritable(console_, sizeof(line))) {
     console_->println(line);
   }
   /* Only the newest event matters: the state machine emits at most one per
@@ -191,7 +199,7 @@ void UltronVoice::classify() {
   if (n > 0 && n < sizeof(line)) {
     snprintf(line + n, sizeof(line) - n, " infer_ms=%lu win_ms=%lu",
              (unsigned long)last_infer_ms_, (unsigned long)last_window_ms_);
-    console_->println(line);
+    if (consoleWritable(console_, sizeof(line))) console_->println(line);
   }
 
   ultron_sm_update(&sm_, scores_, now - kWindowMs, now);

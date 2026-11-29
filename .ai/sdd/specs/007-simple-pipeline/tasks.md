@@ -108,7 +108,7 @@ boxes are checked where the host side is proven.
 - Likely files: `cli/src/ultron/train.py`, `cli/src/ultron/features.py`,
   `model/src/ultron_model/train.py`.
 - Verify: `uv run ultron train` writes `build/checkpoint.pt`, `model/thresholds.json`,
-  `build/train_report.json`; repeated run with seed 42 reproduces the report hash.
+  `build/train_report.json`; repeated run with seed 43 reproduces the report hash.
 
 ### T6 — Export + library refresh (2 h)
 - Covers: FR-046, FR-047, FR-048, NFR-014, US-013. Deps: T5. Priority: Must.

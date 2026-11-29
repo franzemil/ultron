@@ -56,8 +56,9 @@ WINDOW_FRAMES = 100             # 2.0 s analysis window
 WINDOW_LEN = FRAME_LEN * WINDOW_FRAMES   # 32000 samples
 HOP_LEN = 8000                  # 500 ms hop
 
-# Dataset subdirectory that feeds the archive.
+# Dataset subdirectories that can feed the archive.
 SOURCES = ("originals",)
+AUGMENTED_SOURCE = "augmented"
 
 _ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 _ARCHIVE_KEYS = ("features", "labels", "paths", "split_hash")
@@ -123,17 +124,21 @@ def _window_features(window: np.ndarray, mfcc: Mfcc) -> np.ndarray:
     return out
 
 
-def collect_clips(dataset_root: Path | str = "dataset") -> list[tuple[str, Path]]:
+def collect_clips(
+    dataset_root: Path | str = "dataset", *, include_augmented: bool = False
+) -> list[tuple[str, Path]]:
     """Deterministic (label, path) list of clips under ``originals/``.
 
-    The tree is the labeling. Unlabeled clips directly under ``originals/`` or
-    unknown label directories fail loudly.
+    ``include_augmented`` also reads ``augmented/<label>/`` (opt-in via
+    ``ultron train --augment``). The tree is the labeling. Unlabeled clips
+    directly under a source or unknown label directories fail loudly.
     """
     root = Path(dataset_root)
     clips: list[tuple[str, Path]] = []
     unknown: list[str] = []
+    sources = SOURCES + ((AUGMENTED_SOURCE,) if include_augmented else ())
 
-    for source in SOURCES:
+    for source in sources:
         base = root / source
         if not base.is_dir():
             continue
@@ -228,10 +233,42 @@ def _open_mfcc() -> Mfcc:
         ) from exc
 
 
+def _cap_augmented(rows: list[_Row], ratio: float) -> list[_Row]:
+    """Keep augmented rows to ``ratio`` of the training set, per label.
+
+    Originals are always kept; augmented rows are evenly subsampled so the mix
+    is ratio/(1-ratio) augmented:originals within each class (0.70 default).
+    """
+    if not 0.0 < ratio < 1.0:
+        return rows
+    by_label: dict[str, list[_Row]] = {}
+    for row in rows:
+        by_label.setdefault(row.label, []).append(row)
+
+    kept: list[_Row] = []
+    for label_rows in by_label.values():
+        originals = [r for r in label_rows if not r.path.startswith(f"{AUGMENTED_SOURCE}/")]
+        augmented = [r for r in label_rows if r.path.startswith(f"{AUGMENTED_SOURCE}/")]
+        if not augmented or not originals:
+            kept.extend(label_rows)
+            continue
+        target = min(len(augmented), int(round(len(originals) * ratio / (1.0 - ratio))))
+        if target < len(augmented):
+            picks = sorted({int(i) for i in np.linspace(0, len(augmented) - 1, target)})
+            augmented = [augmented[i] for i in picks]
+        kept.extend(originals)
+        kept.extend(augmented)
+    kept.sort(key=lambda r: (r.path, r.start))
+    return kept
+
+
 def build_archive(
     dataset_root: Path | str = "dataset",
     out_path: Path | str = "build/features.npz",
     mfcc: Optional[Mfcc] = None,
+    *,
+    include_augmented: bool = False,
+    augmented_ratio: float = 0.70,
 ) -> dict:
     """Extract features for the whole training set → one deterministic .npz.
 
@@ -242,7 +279,7 @@ def build_archive(
     root = Path(dataset_root)
     out = Path(out_path)
 
-    clips = collect_clips(root)
+    clips = collect_clips(root, include_augmented=include_augmented)
     if not clips:
         raise FeaturesError(
             f"no wav clips found under {root}/originals — record first "
@@ -267,6 +304,9 @@ def build_archive(
     if nan_failures:
         raise _nan_error(nan_failures)
 
+    if include_augmented:
+        rows = _cap_augmented(rows, augmented_ratio)
+
     arrays = {
         "features": np.stack([r.features for r in rows]).astype(np.float32),
         "labels": np.array([r.label for r in rows], dtype=np.str_),
@@ -281,6 +321,7 @@ def build_archive(
         "out": out,
         "n_clips": len(clips),
         "n_rows": len(rows),
+        "augmented_rows": sum(1 for r in rows if r.path.startswith(f"{AUGMENTED_SOURCE}/")),
         "clips_per_label": dict(sorted(label_clips.items())),
         "rows_per_label": dict(sorted(label_rows.items())),
         "split_hash": arrays["split_hash"].item(),

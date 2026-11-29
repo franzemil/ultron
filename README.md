@@ -24,15 +24,18 @@ remaining hardware steps.
 ```bash
 uv run ultron collect --label la --count 20                    # host mic batch
 uv run ultron collect --label lb --count 20 --source device    # XIAO over USB serial
-uv run ultron train                                            # wake/noise/la/lb by default
+uv run ultron train                                            # 70% augmented mix by default
+uv run ultron train --no-augment                               # originals only
+uv run ultron train --augment-ratio 0.70                       # explicit mix
 uv run ultron export                                           # int8 TFLite → UltronVoice library
+uv run ultron listen --seconds 120                             # review wake/command on the XIAO
 
 uv run ultron dataset export                                   # zip the recordings
 uv run ultron dataset import dataset_export.zip                # restore them
 ```
 
-Three pipeline commands plus the dataset zip utility. More commands are added later with the
-same three steps: `collect` → `train --labels …,<id>` → `export`.
+Three pipeline commands plus `listen` (device review) and the dataset zip utility. More commands
+are added later with the same three steps: `collect` → `train --labels …,<id>` → `export`.
 
 ## Layout
 

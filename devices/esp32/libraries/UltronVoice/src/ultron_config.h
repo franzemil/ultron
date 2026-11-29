@@ -9,8 +9,8 @@
  *
  * CI guard: tests/test_esp32_config.py re-renders and fails on drift.
  *
- * config sha256 : 0823ace07b9033ec4bb9ccc91dcaab27f87c51953254efe4585f72912b9e6ed3
- * library version: 0.1.8  (library.properties, bumped by gen_esp32_library.py)
+ * config sha256 : 4f94c0282acacd3f2cd3667ebdab6dbf13ca794b48d0ede14f0f69237ad1a9b8
+ * library version: 0.1.12  (library.properties, bumped by gen_esp32_library.py)
  * class order   : wake noise lb la
  * order source  : build/labels.json (export artifact)
  * window        : 5.0 s
@@ -19,8 +19,8 @@
 #ifndef ULTRON_CONFIG_H
 #define ULTRON_CONFIG_H
 
-#define ULTRON_CONFIG_SHA256 "0823ace07b9033ec4bb9ccc91dcaab27f87c51953254efe4585f72912b9e6ed3"
-#define ULTRON_LIBRARY_VERSION "0.1.8"
+#define ULTRON_CONFIG_SHA256 "4f94c0282acacd3f2cd3667ebdab6dbf13ca794b48d0ede14f0f69237ad1a9b8"
+#define ULTRON_LIBRARY_VERSION "0.1.12"
 #define ULTRON_CLASS_ORDER_SOURCE "build/labels.json (export artifact)"
 
 /* Frozen class order — the model's output index mapping (spec 002 TD-012). */
@@ -51,7 +51,7 @@ static const struct {
         "la",
         "LA",
         3,
-        0.6f,
+        0.8f,
         0.1f,
         "steady",
         "la,lb,lm",
@@ -60,7 +60,7 @@ static const struct {
         "lb",
         "LB",
         2,
-        0.6f,
+        0.8f,
         0.1f,
         "steady",
         "lb",

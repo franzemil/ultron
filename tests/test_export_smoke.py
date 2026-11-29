@@ -491,6 +491,8 @@ def test_export_gold_path_trained_model(tmp_path, stub_library_refresh):
         [
             "train",
             "--dataset", str(dataset),
+            "--no-augment",
+            "--seed", "42",
             "--epochs", "2",
             "--out-checkpoint", str(build / "checkpoint.pt"),
             "--archive-out", str(build / "features.npz"),

@@ -2,11 +2,11 @@
   "commands": {
     "la": {
       "margin": 0.1,
-      "threshold": 0.6
+      "threshold": 0.8
     },
     "lb": {
       "margin": 0.1,
-      "threshold": 0.6
+      "threshold": 0.8
     }
   },
   "margin_wake": 0.1,

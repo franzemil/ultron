@@ -79,8 +79,9 @@ void logPlay(const char *state, uint32_t now_ms) {
            s_player.clip != nullptr ? s_player.clip->name : "?", state,
            (unsigned long)now_ms);
   /* No Serial.flush(): HWCDC::flush() can spin for up to 100 ms, which would
-   * sit inside the playback pump and the app loop (same rule as the library). */
-  Serial.println(buf);
+   * sit inside the playback pump and the app loop (same rule as the library).
+   * Skip the line when no host is reading: a full TX ring would block ~2 s. */
+  if (Serial.availableForWrite() >= 64) Serial.println(buf);
 }
 
 }  // namespace

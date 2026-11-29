@@ -4,7 +4,7 @@ Hyper-parameters are pinned by design.md ("Model"): Adam 1e-3, sparse
 categorical cross-entropy (NLLLoss on in-graph log-probs — the softmax stays
 inside :class:`~ultron_model.model.KwsNet` so exports emit probabilities),
 class weights for imbalance, batch 16, early stopping (patience 30),
-stratified 90/10 split seeded 42, up to 300 epochs. The fresh hold-out
+stratified 90/10 split seeded 43, up to 300 epochs. The fresh hold-out
 (``dataset/holdout`` — structurally isolated, spec 001) is scored **after**
 training and reported separately from the val split (NFR-003 honesty rule:
 val numbers are memorization context only).
@@ -46,7 +46,7 @@ from torch import nn
 from .model import KwsNet, NUM_COEFFS, NUM_FRAMES
 
 # Design-pinned defaults (design.md "Model").
-SEED = 42
+SEED = 43
 MAX_EPOCHS = 300
 BATCH_SIZE = 16
 LEARNING_RATE = 1e-3

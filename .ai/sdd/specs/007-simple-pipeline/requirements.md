@@ -21,7 +21,7 @@ asset survives worktrees. The library recognizes **`wake` ("hey ultron"), `noise
 alta") and `lb` ("luz baja")** and emits events; what the sketch does with an event (relay, light,
 anything) is application code and is **not part of this repo**.
 
-Everything else — relays, audio feedback, the companion board, synthetic data, augmentation, VAD
+Everything else — relays, audio feedback, the companion board, synthetic data, VAD
 splitting, benchmarking, Edge Impulse — is deliberately absent. Commands beyond `la`/`lb` are added
 later through the exact same three steps.
 
@@ -44,7 +44,8 @@ later through the exact same three steps.
   *(owner decision 2026-11-27: the library emits events; the sketch acts)*.
 - **No audio feedback beyond the two fixed clips** — the device schedule plays "Escuchando" after a
   wake and "Ejecutado" after a command; there is no runtime TTS and no other speech.
-- **No synthetic data, augmentation or VAD splitting** — fixed-length batch clips only.
+- **No synthetic data or VAD splitting** — fixed-length batch clips only. Offline augmentation
+  is on by default at a 70% augmented / 30% original mix (`--no-augment` disables it).
 - **No Edge Impulse, Pi, Orange Pi or cross-target parity** — single target.
 - **No host inference CLI, benchmark, power probe or self-test score script.**
 - **No automatic flashing** — flashing is a documented `arduino-cli` recipe (D-018).
@@ -57,7 +58,7 @@ later through the exact same three steps.
 - Device: **Seeed XIAO ESP32S3 Sense** (PDM mic GPIO42 clk / GPIO41 data).
 - PyTorch is the source of truth; the Arduino library is the only deployment artifact.
 - Dev host: macOS arm64; Python 3.11+ via `uv`.
-- Reproducibility: seed **42**, pinned tool versions, dataset counts in the PR description.
+- Reproducibility: seed **43**, pinned tool versions, dataset counts in the PR description.
 
 ## User Stories
 
@@ -234,7 +235,7 @@ SHALL fit the XIAO flash budget.
 **NFR-014 (Parity)** — PyTorch and the exported int8 TFLite SHALL agree on ≥ 99% of the parity
 sample's argmax labels.
 
-**NFR-015 (Reproducibility)** — Training and export SHALL be reproducible from seed 42, the
+**NFR-015 (Reproducibility)** — Training and export SHALL be reproducible from seed 43, the
 dataset counts and the pinned tool versions recorded in the PR description.
 
 **NFR-016 (Surface)** — The CLI SHALL expose no pipeline command other than `collect`, `train`
@@ -259,7 +260,7 @@ and `export`; `listen` (device review) and `dataset export/import` are the retai
 | D-018 | Flashing is a documented `arduino-cli` recipe | *Keeps the CLI at three commands.* |
 | D-019 | The fresh hold-out is an optional report | *v1 favors a short loop; the metric is still printed when `dataset/holdout/` exists.* |
 | D-020 | Old specs are archived, IDs continue globally | *History stays readable; no numbering collisions.* |
-| D-021 | Synthetic data, augmentation and VAD are removed | *Recordings come from the target mic in fixed clips; fewer moving parts.* |
+| D-021 | Synthetic data and VAD are removed; offline augmentation defaults to a 70% mix | *Fixed clips from the target mic are the base; `train` multiplies them deterministically unless `--no-augment` is passed.* |
 
 ## Implementation FAQ
 

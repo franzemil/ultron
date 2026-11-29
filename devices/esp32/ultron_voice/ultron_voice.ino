@@ -26,6 +26,10 @@ UltronVoice voice;
 
 namespace {
 
+void appLog(const char *text) {
+  if (Serial.availableForWrite() >= 48) Serial.println(text);
+}
+
 void playBlocking(ultron::FeedbackClip clip) {
   if (ultron::feedback_play(clip, millis()) == 0) return;
   while (ultron::feedback_playing()) {
@@ -57,7 +61,7 @@ void loop() {
 
   switch (ev.type) {
     case UltronVoice::Type::Wake:
-      Serial.println("app: wake → escuchando");
+      appLog("app: wake → escuchando");
       playBlocking(ultron::kFeedbackEscuchando);
       /* The device heard itself: drop that audio and give the command its full
        * 5 s window starting now. */
@@ -66,19 +70,23 @@ void loop() {
       break;
 
     case UltronVoice::Type::Command:
-      Serial.print("app: command ");
-      Serial.println(ev.id != nullptr ? ev.id : "?");
+      if (Serial.availableForWrite() >= 48) {
+        Serial.print("app: command ");
+        Serial.println(ev.id != nullptr ? ev.id : "?");
+      }
       playBlocking(ultron::kFeedbackEjecutado);
       voice.flushCapture();
       break;
 
     case UltronVoice::Type::Timeout:
-      Serial.println("app: timeout → idle");
+      appLog("app: timeout → idle");
       break;
 
     case UltronVoice::Type::Error:
-      Serial.print("app: error ");
-      Serial.println(ev.errorCode != nullptr ? ev.errorCode : "?");
+      if (Serial.availableForWrite() >= 48) {
+        Serial.print("app: error ");
+        Serial.println(ev.errorCode != nullptr ? ev.errorCode : "?");
+      }
       break;
   }
 }
