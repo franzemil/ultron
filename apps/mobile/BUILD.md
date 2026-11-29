@@ -34,26 +34,26 @@ Screen1
 │  ├ LblEstado        Label    "Conectando…"  12  #8A93A5  W Fill
 │  ├ LblDotVerde      Label    "●"          16  #3DDC84  Visible = no
 │  ├ LblDotGris       Label    "●"          16  #3A4150  Visible = sí
-│  ├ BtnApagar        Button   "APAGAR"     12  H 32  bg #1A1E26  fg #8A93A5
-│  └ BtnConectar      Button   "CONECTAR"   12  H 32  bg #E8ECF2  fg #0B1420
+│  ├ btnApagar        Button   "APAGAR"     12  H 32  bg #1A1E26  fg #8A93A5
+│  └ btnConectar      Button   "CONECTAR"   12  H 32  bg #E8ECF2  fg #0B1420
 └ ArrFilas           VerticalArrangement   W Fill  H Fill
    ├ Fila1           HorizontalArrangement  W Fill  H Fill
    │  ├ LblSec1      Label "LUCES"       10  W 84      #8A93A5
-   │  ├ BtnLA        Button "LUZ ALTA"   20  W Fill    bg #1A1E26  fg #E8ECF2
-   │  ├ BtnLB        Button "LUZ BAJA"   20  W Fill
-   │  └ BtnLM        Button "LUZ MEDIA"  20  W Fill
+   │  ├ btnLA        Button "LUZ ALTA"   20  W Fill    bg #1A1E26  fg #E8ECF2
+   │  ├ btnLB        Button "LUZ BAJA"   20  W Fill
+   │  └ btnLM        Button "LUZ MEDIA"  20  W Fill
    ├ Fila2           HorizontalArrangement  W Fill  H Fill
    │  ├ LblSec2      Label "GUIÑADORES"  10  W 84
-   │  ├ BtnGI        Button "GUIÑADOR IZQ" 18 W Fill
-   │  ├ BtnGD        Button "GUIÑADOR DER" 18 W Fill
-   │  ├ BtnP         Button "PARQUEO"      18 W Fill
-   │  └ BtnCP        Button "CANCELAR"     18 W Fill
+   │  ├ btnGI        Button "GUIÑADOR IZQ" 18 W Fill
+   │  ├ btnGD        Button "GUIÑADOR DER" 18 W Fill
+   │  ├ btnP         Button "PARQUEO"      18 W Fill
+   │  └ btnCP        Button "CANCELAR"     18 W Fill
    └ Fila3           HorizontalArrangement  W Fill  H Fill
       ├ LblSec3      Label "MOTOR Y OTROS" 10 W 84
-      ├ BtnLPB       Button "LIMPIA BAJA" 18  W Fill
-      ├ BtnLPA       Button "LIMPIA ALTA" 18  W Fill
-      ├ BtnA         Button "ARRANQUE"    18  W Fill
-      └ BtnCC        Button "CIERRE"      18  W Fill
+      ├ btnLPB       Button "LIMPIA BAJA" 18  W Fill
+      ├ btnLPA       Button "LIMPIA ALTA" 18  W Fill
+      ├ btnA         Button "ARRANQUE"    18  W Fill
+      └ btnCC        Button "CIERRE"      18  W Fill
 
 BluetoothLE1 (no visible): NoLocationNeeded ✔  AutoReconnect ✔  NullTerminateStrings ✔
 Clock1       (no visible): TimerInterval 5000   TimerEnabled ✔
@@ -71,23 +71,23 @@ Variable global: `conectado` (lógico, `false`).
 
 | Evento | Qué hace |
 |---|---|
-| `Screen1.Initialize` | `conectado=false`; verde oculto, gris visible, `BtnConectar` visible, `LblEstado="Conectando…"`; llamar `BluetoothLE1.ConnectToDeviceWithServiceAndName(SERVICIO, NOMBRE)` |
+| `Screen1.Initialize` | `conectado=false`; verde oculto, gris visible, `btnConectar` visible, `LblEstado="Conectando…"`; llamar `BluetoothLE1.ConnectToDeviceWithServiceAndName(SERVICIO, NOMBRE)` |
 | `Clock1.Timer` | si **no** `conectado`: `LblEstado="Reconectando…"` y llamar `ConnectToDeviceWithServiceAndName` |
-| `BluetoothLE1.Connected` | `conectado=true`; verde visible, gris oculto, `BtnConectar` oculto, `LblEstado="Conectado"`; llamar `RegisterForStrings(SERVICIO, TX, false)` |
-| `BluetoothLE1.Disconnected` | `conectado=false`; gris visible, verde oculto, `BtnConectar` visible, `LblEstado="Sin conexión"` |
+| `BluetoothLE1.Connected` | `conectado=true`; verde visible, gris oculto, `btnConectar` oculto, `LblEstado="Conectado"`; llamar `RegisterForStrings(SERVICIO, TX, false)` |
+| `BluetoothLE1.Disconnected` | `conectado=false`; gris visible, verde oculto, `btnConectar` visible, `LblEstado="Sin conexión"` |
 | `BluetoothLE1.ConnectionFailed` | igual, con `LblEstado="No se pudo conectar"` |
-| `BtnConectar.Click` | `LblEstado="Conectando…"` + `ConnectToDeviceWithServiceAndName` |
+| `btnConectar.Click` | `LblEstado="Conectando…"` + `ConnectToDeviceWithServiceAndName` |
 
 **Los 11 botones**: `BtnXX.Click` → `BluetoothLE1.WriteStrings(SERVICIO, RX, false, make a list ("id"))`
 
 | Botón | id | | Botón | id |
 |---|---|---|---|---|
-| BtnLA | `la` | | BtnCP | `cp` |
-| BtnLB | `lb` | | BtnLPB | `lpb` |
-| BtnLM | `lm` | | BtnLPA | `lpa` |
-| BtnGI | `gi` | | BtnA | `a` |
-| BtnGD | `gd` | | BtnCC | `cc` |
-| BtnP | `p` | | BtnApagar | `off` |
+| btnLA | `la` | | btnCP | `cp` |
+| btnLB | `lb` | | btnLPB | `lpb` |
+| btnLM | `lm` | | btnLPA | `lpa` |
+| btnGI | `gi` | | btnA | `a` |
+| btnGD | `gd` | | btnCC | `cc` |
+| btnP | `p` | | btnApagar | `off` |
 
 **`BluetoothLE1.StringsReceived`**: `si` *select list item 1 of* `stringValues` `=` `"la"` → `LblEstado="Luz alta"`, *else if* … una rama por id, y `"off"` → `"Todo apagado"`.
 

@@ -10,7 +10,6 @@ Lo que hay aquí:
 |---|---|
 | `mockup.html` | El diseño, clickeable. Sirve de referencia y de banco de pruebas |
 | `herbie.aia` | El proyecto App Inventor, listo para importar (trae la extensión BLE dentro) |
-| `probe.aia` | Sonda de 1 KB: Screen + Label, sin extensión ni bloques. Solo para diagnóstico |
 | `build_aia.py` | Genera `herbie.aia`. El `.aia` es un ZIP: esto lo hace reproducible y diffable |
 
 > El `.aia` no se edita a mano. Se cambia `build_aia.py`, se regenera y se

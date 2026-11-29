@@ -21,7 +21,7 @@
       "threshold": 0.9
     }
   },
-  "margin_wake": 0.1,
-  "wake": 0.5,
+  "margin_wake": 0.2,
+  "wake": 0.9,
   "window_s": 5.0
 }

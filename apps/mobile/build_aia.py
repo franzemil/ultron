@@ -119,8 +119,10 @@ def label(name, text, size, color=MUTED, bold=False, width=None, visible=None):
 
 def button(name, text, size, height=None, width=None, bold=True,
            bg=SURFACE, fg=TEXT):
+    # Shape is stored as the choice value, not the label: 0 default, 1 rounded,
+    # 2 rectangular, 3 oval. "rounded" here silently kills the whole form.
     p = {"Text": text, "FontSize": size, "TextColor": fg, "BackgroundColor": bg,
-         "Shape": "rounded"}
+         "Shape": "1"}
     if bold:
         p["FontBold"] = "True"
     if height is not None:
@@ -131,20 +133,24 @@ def button(name, text, size, height=None, width=None, bold=True,
 
 
 def harr(name, height=None):
-    p = {"Width": -2, "AlignVertical": 2}
+    p = {"Width": -2, "AlignVertical": 2, "BackgroundColor": BG}
     if height is not None:
         p["Height"] = height
     return Comp(name, "HorizontalArrangement", V_HARR, **p)
 
 
 def varr(name):
-    return Comp(name, "VerticalArrangement", V_VARR, Width=-2, Height=-2)
+    return Comp(name, "VerticalArrangement", V_VARR, Width=-2, Height=-2,
+                BackgroundColor=BG)
 
 
 screen = Comp("Screen1", "Form", V_FORM, uuid=0,
               AppName="Herbie", Title="Herbie", Sizing="Responsive",
-              Theme="Classic", ScreenOrientation="sensorLandscape",
-              ShowStatusBar="False", Scrollable="False", BackgroundColor=BG)
+              Theme="AppTheme", ScreenOrientation="landscape",
+              ShowStatusBar="False", Scrollable="False", BackgroundColor=BG,
+              # Hidden Screen properties: without these the AppTheme ActionBar
+              # (the indigo strip with the overflow menu) is drawn anyway.
+              ActionBar="False", TitleVisible="False")
 
 header = harr("ArrHeader", height=46)
 header.add(
@@ -152,8 +158,8 @@ header.add(
     label("LblEstado", "Conectando…", 12, MUTED, width=-2),
     label("LblDotVerde", "●", 16, OK, visible="False"),
     label("LblDotGris", "●", 16, DOT_OFF, visible="True"),
-    button("BtnApagar", "APAGAR", 12, height=32, bg=SURFACE, fg=MUTED),
-    button("BtnConectar", "CONECTAR", 12, height=32, bg=TEXT, fg="&HFF0B1420"),
+    button("btnApagar", "APAGAR", 12, height=32, bg=SURFACE, fg=MUTED),
+    button("btnConectar", "CONECTAR", 12, height=32, bg=TEXT, fg="&HFF0B1420"),
 )
 
 rows = varr("ArrFilas")
@@ -162,19 +168,19 @@ rows = varr("ArrFilas")
 row1 = harr("Fila1", height=-2)
 row1.add(label("LblSec1", "LUCES", 10, MUTED, width=84))
 for cid, cap, _ in COMMANDS[:3]:
-    row1.add(button(f"Btn{cid.upper()}", cap, 20, width=-2))
+    row1.add(button(f"btn{cid.upper()}", cap, 18, width=-2, height=-2))
 
 # Row 2: guiñadores (4 cards)
 row2 = harr("Fila2", height=-2)
 row2.add(label("LblSec2", "GUIÑADORES", 10, MUTED, width=84))
 for cid, cap, _ in COMMANDS[3:7]:
-    row2.add(button(f"Btn{cid.upper()}", cap, 18, width=-2))
+    row2.add(button(f"btn{cid.upper()}", cap, 13, width=-2, height=-2))
 
 # Row 3: motor y otros (4 cards)
 row3 = harr("Fila3", height=-2)
 row3.add(label("LblSec3", "MOTOR Y OTROS", 10, MUTED, width=84))
 for cid, cap, _ in COMMANDS[7:]:
-    row3.add(button(f"Btn{cid.upper()}", cap, 18, width=-2))
+    row3.add(button(f"btn{cid.upper()}", cap, 13, width=-2, height=-2))
 
 rows.add(row1, row2, row3)
 screen.add(header, rows)
@@ -327,7 +333,7 @@ def link_ui(connected: bool, status: str):
         set_var("global conectado", bool_block(connected)),
         set_visible("LblDotVerde", bool_block(connected)),
         set_visible("LblDotGris", bool_block(not connected)),
-        set_visible("BtnConectar", bool_block(not connected), ctype="Button"),
+        set_visible("btnConectar", bool_block(not connected), ctype="Button"),
         set_text("LblEstado", text_block(status)),
     )
 
@@ -339,7 +345,7 @@ blocks.append(handler("Screen1", "Form", "Initialize", seq(
     set_var("global conectado", bool_block(False)),
     set_visible("LblDotVerde", bool_block(False)),
     set_visible("LblDotGris", bool_block(True)),
-    set_visible("BtnConectar", bool_block(True), ctype="Button"),
+    set_visible("btnConectar", bool_block(True), ctype="Button"),
     set_text("LblEstado", text_block("Conectando…")),
     connect_call(),
 )))
@@ -364,17 +370,17 @@ blocks.append(handler("BluetoothLE1", BLE_TYPE, "Disconnected",
 blocks.append(handler("BluetoothLE1", BLE_TYPE, "ConnectionFailed",
                       link_ui(False, "No se pudo conectar")))
 
-blocks.append(handler("BtnConectar", "Button", "Click", seq(
+blocks.append(handler("btnConectar", "Button", "Click", seq(
     set_text("LblEstado", text_block("Conectando…")),
     connect_call(),
 )))
 
 # One handler per command button.
 for cid, _, _ in COMMANDS:
-    blocks.append(handler(f"Btn{cid.upper()}", "Button", "Click", write_cmd(cid)))
+    blocks.append(handler(f"btn{cid.upper()}", "Button", "Click", write_cmd(cid)))
 
 # "Apagar" is a local action: the board has no such registry id.
-blocks.append(handler("BtnApagar", "Button", "Click", write_cmd("off")))
+blocks.append(handler("btnApagar", "Button", "Click", write_cmd("off")))
 
 # The board pushes the active command; the header mirrors it.
 # A fresh select-item block per branch: Blockly requires unique block ids.
@@ -421,7 +427,7 @@ aname=Herbie
 sizing=Responsive
 showlistsasjson=True
 actionbar=False
-theme=Classic
+theme=AppTheme
 color.primary={BG}
 color.primary.dark={SURFACE}
 color.accent={OK}
@@ -445,134 +451,6 @@ def add_extension(z: zipfile.ZipFile, aix: pathlib.Path) -> None:
             z.writestr("assets/external_comps/" + item, ext.read(item))
 
 
-def build_probe(out: pathlib.Path, with_ble: bool = False) -> None:
-    """Minimal project: one Screen, one Label (and optionally one BluetoothLE).
-
-    Diagnostic only. Probe A (no extension) proves the container. Probe B adds
-    the bundled extension and the component, which is the only remaining
-    difference from the real app when A already opens.
-    """
-    comps = [{
-        "$Name": "Label1", "$Type": "Label", "$Version": str(V_LABEL),
-        "Text": "Si ves esto, el formato del .aia está bien", "Uuid": "1",
-    }]
-    if with_ble:
-        comps.append({
-            "$Name": "BluetoothLE1", "$Type": BLE_TYPE, "$Version": BLE_SCM_VERSION,
-            "Uuid": "2",
-        })
-
-    probe_json = {
-        "authURL": ["*UNKNOWN*", "localhost"],
-        "YaVersion": str(YA_VERSION),
-        "Source": "Form",
-        "Properties": {
-            "$Name": "Screen1", "$Type": "Form", "$Version": str(V_FORM),
-            "AppName": "Sonda", "Title": "Sonda", "Uuid": "0",
-            "$Components": comps,
-        },
-    }
-    scm = "#|\n$JSON\n" + json.dumps(probe_json, ensure_ascii=False, separators=(",", ":")) + "\n|#"
-    bky = ('<xml xmlns="https://developers.google.com/blockly/xml">'
-           f'<yacodeblocks {XMLNS} ya-version="{YA_VERSION}" '
-           f'language-version="{BLOCKS_LANGUAGE_VERSION}"></yacodeblocks></xml>')
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("youngandroidproject/project.properties",
-                   PROPS.replace("Herbie", "Sonda"))
-        z.writestr("src/appinventor/ai_herbie/Sonda/Screen1.scm", scm)
-        z.writestr("src/appinventor/ai_herbie/Sonda/Screen1.bky", bky)
-        if with_ble:
-            add_extension(z, fetch_aix())
-    print(f"{out.name}: sonda {'con extensión BLE' if with_ble else 'sin extensión'}, "
-          f"{out.stat().st_size // 1024} KB")
-
-
-
-KEEP_PROPS = {"Text", "TextColor", "BackgroundColor", "FontSize", "FontBold", "Width"}
-
-
-def stripped(props: dict) -> dict:
-    """Same tree, only properties the probes already proved harmless."""
-    out = {}
-    for k, v in props.items():
-        if k == "$Components":
-            out[k] = [stripped(c) for c in v]
-        elif k.startswith("$") or k == "Uuid":
-            out[k] = v
-        elif k in KEEP_PROPS:
-            out[k] = v
-    return out
-
-
-def package(out: pathlib.Path, scm: dict, bky: str, name: str, ext: bool,
-            root: str = "Herbie") -> None:
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("youngandroidproject/project.properties",
-                   PROPS.replace("Herbie", name))
-        z.writestr(f"src/appinventor/ai_herbie/{root}/Screen1.scm",
-                   "#|\n$JSON\n" + json.dumps(scm, ensure_ascii=False,
-                                               separators=(",", ":")) + "\n|#")
-        z.writestr(f"src/appinventor/ai_herbie/{root}/Screen1.bky", bky)
-        if ext:
-            add_extension(z, fetch_aix())
-    print(f"{out.name}: {out.stat().st_size // 1024} KB")
-
-
-def build_bisect() -> None:
-    """Two probes: full UI without blocks, and full UI with only safe props."""
-    empty_bky = ('<xml xmlns="https://developers.google.com/blockly/xml">'
-                 f'<yacodeblocks {XMLNS} ya-version="{YA_VERSION}" '
-                 f'language-version="{BLOCKS_LANGUAGE_VERSION}"></yacodeblocks></xml>')
-
-    # P1: identical to herbie.aia except the blocks file is empty.
-    package(HERE / "p1-ui.aia", SCM_JSON, empty_bky, "Herbie", True)
-
-    # P2: same UI, children reduced to the properties probe-bt already loaded.
-    p2 = json.loads(json.dumps(SCM_JSON))
-    p2["Properties"] = stripped(p2["Properties"])
-    package(HERE / "p2-ui-safe.aia", p2, empty_bky, "Herbie", True)
-
-    # P3: only add a Clock to the working probe -> is it the Clock?
-    p3 = {
-        "authURL": ["*UNKNOWN*", "localhost"], "YaVersion": str(YA_VERSION),
-        "Source": "Form",
-        "Properties": {
-            "$Name": "Screen1", "$Type": "Form", "$Version": str(V_FORM),
-            "AppName": "P3", "Title": "P3", "Uuid": "0",
-            "$Components": [
-                {"$Name": "Label1", "$Type": "Label", "$Version": str(V_LABEL),
-                 "Text": "P3", "Uuid": "1"},
-                {"$Name": "BluetoothLE1", "$Type": BLE_TYPE,
-                 "$Version": BLE_SCM_VERSION, "Uuid": "2"},
-                {"$Name": "Clock1", "$Type": "Clock", "$Version": str(V_CLOCK),
-                 "TimerInterval": "5000", "TimerEnabled": "True", "Uuid": "3"},
-            ],
-        },
-    }
-    package(HERE / "p3-clock.aia", p3, empty_bky, "P3", True)
-
-    # P4: only add one arrangement holding one Button -> is it that nesting?
-    p4 = {
-        "authURL": ["*UNKNOWN*", "localhost"], "YaVersion": str(YA_VERSION),
-        "Source": "Form",
-        "Properties": {
-            "$Name": "Screen1", "$Type": "Form", "$Version": str(V_FORM),
-            "AppName": "P4", "Title": "P4", "Uuid": "0",
-            "$Components": [
-                {"$Name": "BluetoothLE1", "$Type": BLE_TYPE,
-                 "$Version": BLE_SCM_VERSION, "Uuid": "2"},
-                {"$Name": "Fila1", "$Type": "HorizontalArrangement",
-                 "$Version": str(V_HARR), "Width": "-2", "Uuid": "3",
-                 "$Components": [
-                     {"$Name": "BtnLA", "$Type": "Button", "$Version": str(V_BUTTON),
-                      "Text": "LUZ ALTA", "Width": "-2", "Uuid": "4"},
-                 ]},
-            ],
-        },
-    }
-    package(HERE / "p4-arrangement.aia", p4, empty_bky, "P4", True)
-
-
 def main() -> int:
     aix = fetch_aix()
     scm = "#|\n$JSON\n" + json.dumps(SCM_JSON, ensure_ascii=False, separators=(",", ":")) + "\n|#"
@@ -587,9 +465,6 @@ def main() -> int:
 
     print(f"{OUT.name}: {OUT.stat().st_size // 1024} KB, "
           f"{len(blocks)} handlers, {len(COMMANDS)} comandos")
-    build_probe(OUT.with_name("probe.aia"))
-    build_probe(OUT.with_name("probe-bt.aia"), with_ble=True)
-    build_bisect()
     return 0
 
 
