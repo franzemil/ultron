@@ -155,19 +155,36 @@ def _render_config(labels: Path | None) -> str:
         raise Esp32LibError(str(exc)) from exc
 
 
-def _render_model(model_path: Path, placeholder: bool) -> str:
+def _render_model(
+    model_path: Path, placeholder: bool, config_path: Path | None = None
+) -> str:
     _, gen_model = _generators()
     try:
         return gen_model.generate(
             model_path,
             LIB_SRC / "model_data.h",
-            LIB_SRC / "ultron_config.h",
+            config_path if config_path is not None else (LIB_SRC / "ultron_config.h"),
             placeholder=placeholder,
             provenance=None,
             check=False,
         )
     except gen_model.ModelDataError as exc:  # type: ignore[attr-defined]
         raise Esp32LibError(str(exc)) from exc
+
+
+def _render_model_for(model_path: Path, placeholder: bool, config_text: str) -> str:
+    """Render the model header against *this* config, not the stale one on disk.
+
+    The flatbuffer's output count must match the class order being written in the
+    same refresh, so a class-count change (4 → 7) is a normal operation, not a
+    "retrain + re-export" error.
+    """
+    tmp = LIB_SRC / ".ultron_config.next.h"
+    tmp.write_text(config_text, encoding="utf-8")
+    try:
+        return _render_model(model_path, placeholder, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def check(*, model: Path | None = None, placeholder: bool = False,
@@ -231,7 +248,7 @@ def refresh(
 
     version = read_version()
     config_text = _render_config(labels)
-    model_text = _render_model(model_path, placeholder)
+    model_text = _render_model_for(model_path, placeholder, config_text)
 
     config_stale = _current(LIB_SRC / "ultron_config.h") != config_text
     model_stale = _current(LIB_SRC / "model_data.h") != model_text
@@ -263,7 +280,7 @@ def refresh(
         result.version_after = read_version()
         result.bumped = True
         config_text = _render_config(labels)  # the header embeds the new version
-        model_text = _render_model(model_path, placeholder)
+        model_text = _render_model_for(model_path, placeholder, config_text)
 
     sync_vendored_sources()
     (LIB_SRC / "ultron_config.h").write_text(config_text, encoding="utf-8")

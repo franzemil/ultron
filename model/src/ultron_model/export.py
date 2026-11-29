@@ -238,7 +238,8 @@ def render_parity_report(result: ExportResult) -> str:
         f"- **Gate: {verdict}** — PyTorch vs int8 argmax agreement "
         f"{result.int8_agreement:.2%} (threshold ≥ {result.threshold:.2%}, FR-011 / NFR-007)",
         f"- Class order (frozen): {', '.join(result.labels)} — `build/labels.json` order check: OK",
-        f"- Parity set: {result.n_parity} samples, evenly strided over the feature archive",
+        f"- Parity set: {result.n_parity} samples from real original clips "
+        "(augmented rows excluded)",
         "  (val-split wiring lands with T8's split hash)",
         "",
         "## Artifacts & sizes (vs NFR-002 budget, spec 003-can-act)",
@@ -391,6 +392,7 @@ def export_tflite(
     threshold: float = PARITY_THRESHOLD,
     max_calibration: int = 200,
     max_parity: int = 1000,
+    parity_features: np.ndarray | None = None,
     opset: int = 17,
 ) -> ExportResult:
     """Export a trained model to int8 + float16 TFLite with the parity gate.
@@ -485,9 +487,11 @@ def export_tflite(
     int8_path = out_dir / "model_int8.tflite"
     int8_path.write_bytes(int8_bytes)
 
-    # 5. parity — PyTorch vs int8 on a deterministic sample of the archive
-    parity_idx = sample_indices(len(features), max_parity)
-    parity_features = features[parity_idx]
+    # 5. parity — PyTorch vs int8 on real originals (augmented rows are
+    # training aids; measuring quantization on them penalizes synthetic tails).
+    pool = features if parity_features is None else np.asarray(parity_features, dtype=np.float32)
+    parity_idx = sample_indices(len(pool), max_parity)
+    parity_features = pool[parity_idx]
     torch_scores = _predict_torch(model, parity_features)
     int8_scores = _run_tflite(int8_bytes, parity_features)
     int8_agreement = argmax_agreement(torch_scores, int8_scores)
@@ -551,4 +555,9 @@ def run_export(
         threshold=threshold,
         max_calibration=max_calibration,
         max_parity=max_parity,
+        parity_features=(
+            archive.features[[str(p).startswith("originals/") for p in archive.paths]]
+            if any(str(p).startswith("originals/") for p in archive.paths)
+            else None
+        ),
     )

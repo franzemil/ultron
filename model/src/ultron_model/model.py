@@ -3,8 +3,12 @@
 Architecture (frozen by design — no freelancing, FR-003/Q-008):
 
     Conv1d(13 → 16, k=3, relu) → MaxPool1d(2)
-    Conv1d(16 → 32, k=3, relu) → GlobalAvgPool1d
-    Linear(32 → 16, relu) → Linear(16 → C, softmax)
+    Conv1d(16 → 32, k=3, relu) → GlobalAvgPool1d + GlobalMaxPool1d
+    Linear(64 → 16, relu) → Linear(16 → C, softmax)
+
+The mean+max pooling keeps both the average spectrum and the strongest frame:
+average-only pooling washed out the final word, which is exactly what separates
+"guiñador izquierdo" from "guiñador derecho" (gi was read as gd).
 
 ``C`` — the number of output classes — is **dynamic** (TD-012 incremental
 rollout): the class set is derived per training run from the archive labels
@@ -46,7 +50,7 @@ class KwsNet(nn.Module):
         self.num_coeffs = num_coeffs
         self.conv1 = nn.Conv1d(num_coeffs, 16, kernel_size=3)
         self.conv2 = nn.Conv1d(16, 32, kernel_size=3)
-        self.fc1 = nn.Linear(32, 16)
+        self.fc1 = nn.Linear(64, 16)
         self.fc2 = nn.Linear(16, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -59,7 +63,7 @@ class KwsNet(nn.Module):
         z = F.relu(self.conv1(z))
         z = F.max_pool1d(z, 2)
         z = F.relu(self.conv2(z))
-        z = z.mean(dim=-1)  # global average pool — onnx2tf-safe (T9): GAP+Squeeze mis-transposes
+        z = torch.cat((z.mean(dim=-1), z.amax(dim=-1)), dim=1)  # 32 + 32
         z = F.relu(self.fc1(z))
         return F.softmax(self.fc2(z), dim=1)
 

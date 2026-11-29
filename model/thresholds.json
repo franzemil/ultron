@@ -1,15 +1,27 @@
 {
   "commands": {
+    "gd": {
+      "margin": 0.2,
+      "threshold": 0.95
+    },
+    "gi": {
+      "margin": 0.2,
+      "threshold": 0.95
+    },
     "la": {
-      "margin": 0.1,
-      "threshold": 0.8
+      "margin": 0.2,
+      "threshold": 0.95
     },
     "lb": {
-      "margin": 0.1,
-      "threshold": 0.8
+      "margin": 0.2,
+      "threshold": 0.95
+    },
+    "lm": {
+      "margin": 0.2,
+      "threshold": 0.95
     }
   },
-  "margin_wake": 0.1,
-  "wake": 0.8,
+  "margin_wake": 0.2,
+  "wake": 0.95,
   "window_s": 5.0
 }

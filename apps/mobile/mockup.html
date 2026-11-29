@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Herbie — mockup landscape</title>
+<!--
+  MOCKUP, NOT THE APP.
+  Landscape design reference for Herbie (remote panel). Built inside App
+  Inventor's real budget: solid fills, one font, rounded rectangles,
+  row/column arrangements, spacing via spacers. No shadows, no gradients.
+
+  Screen.Orientation = Landscape. 11 commands, no scrolling: in a car the
+  whole panel must be reachable without swiping.
+
+  Rules encoded here:
+    - auto-connect on open, retry every 5 s while disconnected
+    - green dot = link up; "Conectar" exists ONLY when disconnected
+    - exclusive within a group (luces, limpia); guiñador and parqueo are
+      independent, because the car needs them at the same time
+    - a Button cannot hold children
+
+  Commands come from model/registry.json. The trained model only knows
+  wake/noise/la/lb today; the rest are app-side until they are trained.
+
+  Serve:  python3 -m http.server -d apps/mobile 8000
+-->
+<style>
+  :root {
+    --bg:        #0f1116;
+    --surface:   #1a1e26;
+    --surface-2: #232833;
+    --line:      #2b3240;
+    --text:      #e8ecf2;
+    --muted:     #8a93a5;
+    --ok:        #3ddc84;
+    --err:       #ff5d5d;
+    --wait:      #ffc24a;
+    --on:        #ffc24a;
+    --font:      -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    background: #07080a;
+    color: var(--text);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .stage {
+    display: flex;
+    gap: 28px;
+    padding: 24px;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 100vh;
+  }
+
+  /* ---------- phone frame (mockup chrome) ---------- */
+  .phone {
+    width: 800px;
+    height: 400px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    overflow: hidden;
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  .screen {
+    height: 100%;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- header ---------- */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    flex: 0 0 36px;
+  }
+
+  .brand {
+    font-size: 19px;
+    font-weight: 800;
+    flex: 0 0 auto;
+  }
+
+  .last {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-left: 6px;
+  }
+
+  .conn-dot { font-size: 16px; line-height: 1; color: var(--muted); flex: 0 0 auto; }
+  .conn-dot.ok   { color: var(--ok); }
+  .conn-dot.wait { color: var(--wait); }
+  .conn-dot.err  { color: var(--err); }
+
+  .hbtn {
+    height: 34px;
+    padding: 0 14px;
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    border-radius: 9px;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+
+  .hbtn.ghost {
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .hbtn.ghost[disabled] { opacity: 0.3; cursor: default; }
+
+  #linkBtn {
+    background: var(--text);
+    border: 0;
+    color: #0b1420;
+  }
+
+  /* ---------- rows ---------- */
+  .rows {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 10px;
+  }
+
+  .row {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 9px;
+  }
+
+  .sec {
+    flex: 0 0 84px;
+    display: flex;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    line-height: 1.25;
+  }
+
+  .card {
+    flex: 1;
+    min-width: 0;
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+    padding: 0 6px;
+  }
+
+  .row.big .card { font-size: 22px; }
+
+  .card.on {
+    background: var(--on);
+    border-color: var(--on);
+    color: #191308;
+  }
+
+  .card.pulse { background: var(--surface-2); border-color: var(--on); color: var(--on); }
+  .card.sending { opacity: 0.7; }
+  .card[disabled] { opacity: 0.32; cursor: default; }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 18px;
+    background: #2a1f22;
+    border: 1px solid #5a3038;
+    color: #ffd9de;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 16px;
+    border-radius: 10px;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+
+  /* ---------- designer panel ---------- */
+  .panel {
+    width: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    max-height: 400px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .panel h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.9px;
+    color: var(--muted);
+    margin: 0 0 8px;
+    font-weight: 700;
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .chip-btn {
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .chip-btn.active { background: var(--text); color: #0b0d11; border-color: var(--text); }
+
+  .row-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid #14171d;
+    font-size: 13px;
+  }
+  .row-toggle:last-child { border-bottom: 0; }
+
+  .row-toggle button {
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .log {
+    background: #0b0d11;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--muted);
+    min-height: 76px;
+  }
+  .log b { color: var(--text); font-weight: 600; }
+
+  table.map { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.map th, table.map td {
+    text-align: left;
+    padding: 6px 4px;
+    border-bottom: 1px solid #14171d;
+    vertical-align: top;
+  }
+  table.map th { color: var(--muted); font-weight: 600; font-size: 11px; }
+  table.map td:first-child { color: var(--muted); }
+
+  .notes { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 0; padding-left: 16px; }
+  .notes li { margin-bottom: 6px; }
+  .notes b { color: var(--text); }
+
+  body.inspect [data-ai2] { outline: 1px dashed #46506a; outline-offset: 2px; position: relative; }
+  body.inspect [data-ai2]::after {
+    content: attr(data-ai2);
+    position: absolute;
+    top: 0;
+    right: 0;
+    background: #46506a;
+    color: #fff;
+    font-size: 9px;
+    font-family: ui-monospace, monospace;
+    padding: 1px 4px;
+    border-radius: 0 4px 0 4px;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  @media (max-width: 1180px) {
+    .stage { flex-direction: column; align-items: center; padding: 16px; }
+    .panel { width: 800px; max-height: none; }
+  }
+
+  @media (max-width: 840px) {
+    .phone { transform: scale(0.86); transform-origin: top left; }
+    .panel { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+
+  <!-- ================= THE APP (landscape) ================= -->
+  <div class="phone">
+    <div class="screen" data-ai2="Screen1 · Orientation=Landscape">
+
+      <div class="header" data-ai2="HorizontalArrangement">
+        <div class="brand" data-ai2="Label">Herbie</div>
+        <div class="last" id="lastEvent" data-ai2="Label">Sin eventos</div>
+        <div class="conn-dot" id="dot" data-ai2="Label">&#9679;</div>
+        <button class="hbtn ghost" id="offBtn" data-ai2="Button · Apagar todo">Apagar</button>
+        <button class="hbtn" id="linkBtn" data-ai2="Button · Visible = sin enlace">Conectar</button>
+      </div>
+
+      <div class="conn-text" id="connText" hidden></div>
+
+      <div class="rows" data-ai2="VerticalArrangement">
+
+        <div class="row big" data-ai2="HorizontalArrangement">
+          <div class="sec" data-ai2="Label">Luces</div>
+          <button class="card" data-cmd="la" data-group="luces" data-ai2="Button">Luz alta</button>
+          <button class="card" data-cmd="lb" data-group="luces" data-ai2="Button">Luz baja</button>
+          <button class="card" data-cmd="lm" data-group="luces" data-ai2="Button">Luz media</button>
+        </div>
+
+        <div class="row" data-ai2="HorizontalArrangement">
+          <div class="sec" data-ai2="Label">Guiñadores</div>
+          <button class="card" data-cmd="gi" data-ai2="Button">Guiñador izq</button>
+          <button class="card" data-cmd="gd" data-ai2="Button">Guiñador der</button>
+          <button class="card" data-cmd="p" data-ai2="Button">Parqueo</button>
+          <button class="card" data-cmd="cp" data-action="1" data-ai2="Button">Cancelar</button>
+        </div>
+
+        <div class="row" data-ai2="HorizontalArrangement">
+          <div class="sec" data-ai2="Label">Motor y otros</div>
+          <button class="card" data-cmd="lpb" data-group="motor" data-ai2="Button">Limpia baja</button>
+          <button class="card" data-cmd="lpa" data-group="motor" data-ai2="Button">Limpia alta</button>
+          <button class="card" data-cmd="a" data-pulse="1500" data-ai2="Button">Arranque</button>
+          <button class="card" data-cmd="cc" data-pulse="700" data-ai2="Button">Cierre</button>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <!-- ================= DESIGNER PANEL (not shipped) ================= -->
+  <div class="panel">
+
+    <div class="block">
+      <h2>Simular enlace</h2>
+      <div class="chips" id="linkChips">
+        <button class="chip-btn" data-link="bt-off">BT apagado</button>
+        <button class="chip-btn" data-link="perm-denied">Sin permiso</button>
+        <button class="chip-btn" data-link="connected">Conectado</button>
+        <button class="chip-btn" data-link="disconnected">Desconectado</button>
+        <button class="chip-btn" data-link="error">Error</button>
+      </div>
+    </div>
+
+    <div class="block">
+      <h2>Tablero real (ESP32)</h2>
+      <div class="row-toggle">
+        <span>Activo: <b id="boardState">ninguno</b></span>
+        <button id="simVoice">voz: luz alta</button>
+      </div>
+      <div class="row-toggle">
+        <span>Ver componentes AI2</span>
+        <button id="toggleInspect">activar</button>
+      </div>
+    </div>
+
+    <div class="block">
+      <h2>Protocolo</h2>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="block">
+      <h2>Mapeo a App Inventor</h2>
+      <table class="map">
+        <tr><th>Mockup</th><th>Componente</th></tr>
+        <tr><td>—</td><td>Screen.Orientation = Landscape</td></tr>
+        <tr><td>header</td><td>HorizontalArrangement · 36</td></tr>
+        <tr><td>brand</td><td>Label · 19 · bold</td></tr>
+        <tr><td>lastEvent</td><td>Label · 12 · gris</td></tr>
+        <tr><td>conn-dot</td><td>Label · “●” · TextColor</td></tr>
+        <tr><td>offBtn</td><td>Button · 34 · sin fondo</td></tr>
+        <tr><td>linkBtn</td><td>Button · Visible = sin enlace</td></tr>
+        <tr><td>rows</td><td>VerticalArrangement · fill</td></tr>
+        <tr><td>row</td><td>HorizontalArrangement</td></tr>
+        <tr><td>sec</td><td>Label · Width 84</td></tr>
+        <tr><td>card</td><td>Button · WidthPercent · Shape rounded</td></tr>
+        <tr><td>toast</td><td>Notifier</td></tr>
+        <tr><td>—</td><td>BluetoothLE · TinyDB · Clock</td></tr>
+      </table>
+    </div>
+
+    <div class="block">
+      <h2>Comandos (registry)</h2>
+      <ul class="notes">
+        <li><b>Luces</b> la · lb · lm — exclusivas entre sí.</li>
+        <li><b>Guiñadores</b> gi · gd · p · cp — independientes del resto.</li>
+        <li><b>Limpia</b> lpb · lpa — exclusivas entre sí.</li>
+        <li><b>Pulsos</b> a (2 s) · cc (0,5 s) — no quedan encendidas.</li>
+        <li>Hoy el modelo solo reconoce <b>la</b> y <b>lb</b>.</li>
+      </ul>
+    </div>
+
+    <div class="block">
+      <h2>Decidido en este mockup</h2>
+      <ul class="notes">
+        <li><b>Landscape</b>: 11 comandos sin scroll, todo alcanzable.</li>
+        <li><b>Exclusivo por grupo</b>, no global: el guiñador debe convivir con las luces.</li>
+        <li><b>Auto-conexión</b> al abrir; reintento cada 5 s.</li>
+        <li>Punto verde siempre; <b>Conectar</b> solo sin enlace.</li>
+        <li>“Apagar” no está en el registry: acción local <b>off</b>.</li>
+      </ul>
+    </div>
+
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var NAMES = {
+    la: 'Luz alta', lb: 'Luz baja', lm: 'Luz media',
+    gi: 'Guiñador izq', gd: 'Guiñador der', p: 'Parqueo', cp: 'Cancelar',
+    lpb: 'Limpia baja', lpa: 'Limpia alta', a: 'Arranque', cc: 'Cierre'
+  };
+
+  var board = {};
+  var app   = {};
+  var pulsing = {};
+
+  var link = 'connecting';
+  var sending = null;
+  var logLines = [];
+  var retryLeft = 0;
+  var retryTimer = null;
+  var connectTimer = null;
+
+  var TEXT = {
+    'connected':    '',
+    'connecting':   'Conectando…',
+    'disconnected': 'Sin conexión',
+    'bt-off':       'Bluetooth apagado',
+    'perm-denied':  'Falta el permiso de Dispositivos cercanos',
+    'error':        'El tablero no respondió'
+  };
+
+  var DOT = {
+    'connected': 'ok', 'connecting': 'wait', 'disconnected': '',
+    'bt-off': 'err', 'perm-denied': 'err', 'error': 'err'
+  };
+
+  var $  = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  function stamp() {
+    var d = new Date();
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function addLog(text) {
+    logLines.unshift('<b>' + stamp() + '</b>  ' + text);
+    logLines = logLines.slice(0, 5);
+    $('#log').innerHTML = logLines.join('<br>');
+  }
+
+  function toast(msg) {
+    var el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  function activeIds() {
+    return Object.keys(app).filter(function (k) { return app[k]; });
+  }
+
+  // ---------- connection ----------
+
+  function renderConn() {
+    $('#dot').className = 'conn-dot ' + DOT[link];
+    $('#linkBtn').style.display = (link === 'connected') ? 'none' : 'inline-block';
+    $('#linkBtn').textContent = (link === 'connecting') ? 'Cancelar' : 'Conectar';
+
+    var detail = TEXT[link] || '';
+    if (retryLeft > 0) {
+      detail = (link === 'error' ? detail : 'Sin conexión') + ' · reintento en ' + retryLeft + ' s';
+    }
+
+    // Link problems take over the header line; connected shows the last event.
+    if (detail) { showLast(detail); }
+
+    var usable = (link === 'connected');
+    $$('.card[data-cmd]').forEach(function (c) { c.disabled = !usable; });
+    $('#offBtn').disabled = !usable;
+  }
+
+  function showLast(text) {
+    var el = $('#lastEvent');
+    el.textContent = text;
+    el.dataset.temp = '1';
+  }
+
+  function stopRetry() {
+    if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
+    retryLeft = 0;
+  }
+
+  function startRetry() {
+    stopRetry();
+    retryLeft = 5;
+    renderConn();
+    retryTimer = setInterval(function () {
+      retryLeft -= 1;
+      if (retryLeft <= 0) { stopRetry(); connect(); return; }
+      renderConn();
+    }, 1000);
+  }
+
+  function connect() {
+    stopRetry();
+    link = 'connecting';
+    renderConn();
+    addLog('&#8594; conectar');
+    connectTimer = setTimeout(function () {
+      if (link !== 'connecting') { return; }
+      link = 'connected';
+      addLog('+ enlace establecido');
+      renderConn();
+      app = {};
+      Object.keys(board).forEach(function (k) { if (board[k]) { app[k] = true; } });
+      renderCards();
+      notify('enlace');
+    }, 900);
+  }
+
+  function disconnect(reason) {
+    stopRetry();
+    if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+    link = reason || 'disconnected';
+    addLog('&#8722; enlace cerrado');
+    renderConn();
+  }
+
+  // ---------- board <-> app ----------
+
+  function notify(source) {
+    if (link !== 'connected') {
+      addLog('&#8592; (sin enlace) ' + (activeIds().join(' ') || 'todo off'));
+      return;
+    }
+
+    var ids = activeIds();
+    addLog('&#8592; state ' + (ids.length ? ids.join(' ') : 'off'));
+    renderCards();
+
+    var what = ids.length ? ids.map(function (i) { return NAMES[i]; }).join(', ') : 'Todo apagado';
+    var who = source === 'voz' ? 'Voz' : (source === 'app' ? 'App' : 'Tablero');
+    showLast(who + ': ' + what + ' · ' + stamp());
+    $('#boardState').textContent = ids.length ? what : 'ninguno';
+  }
+
+  function renderCards() {
+    $$('.card[data-cmd]').forEach(function (c) {
+      var id = c.dataset.cmd;
+      c.classList.toggle('on', !!app[id]);
+      c.classList.toggle('pulse', !!pulsing[id]);
+      c.classList.toggle('sending', sending === id);
+    });
+  }
+
+  function applyCmd(id) {
+    var el = $('.card[data-cmd="' + id + '"]');
+    var pulse = el && el.dataset.pulse ? parseInt(el.dataset.pulse, 10) : 0;
+
+    if (pulse) {
+      pulsing[id] = true;
+      renderCards();
+      setTimeout(function () { delete pulsing[id]; renderCards(); }, pulse);
+      return;
+    }
+
+    if (el && el.dataset.action === '1') {
+      [ 'p', 'gi', 'gd' ].forEach(function (k) { delete board[k]; });
+      return;
+    }
+
+    var group = el ? el.dataset.group : '';
+    if (board[id]) { delete board[id]; return; }
+    if (group) {
+      $$('.card[data-cmd][data-group="' + group + '"]').forEach(function (o) {
+        delete board[o.dataset.cmd];
+      });
+    }
+    board[id] = true;
+  }
+
+  function send(id) {
+    if (link !== 'connected') { toast('Sin conexión con el tablero'); return; }
+    if (sending) { return; }
+
+    sending = id;
+    renderCards();
+    addLog('&#8594; ' + id);
+
+    setTimeout(function () {
+      sending = null;
+      if (Math.random() < 0.04) {
+        disconnect('error');
+        startRetry();
+        return;
+      }
+      applyCmd(id);
+      notify('app');
+    }, 320);
+  }
+
+  // ---------- wiring ----------
+
+  $('#linkBtn').addEventListener('click', function () {
+    if (link === 'connecting') { disconnect('disconnected'); startRetry(); return; }
+    connect();
+  });
+
+  $$('.card[data-cmd]').forEach(function (c) {
+    c.addEventListener('click', function () { send(c.dataset.cmd); });
+  });
+
+  $('#offBtn').addEventListener('click', function () {
+    if (!activeIds().length) { toast('Nada encendido'); return; }
+    if (link !== 'connected') { toast('Sin conexión con el tablero'); return; }
+    addLog('&#8594; off');
+    board = {};
+    notify('app');
+  });
+
+  $$('#linkChips .chip-btn').forEach(function (c) {
+    c.addEventListener('click', function () {
+      $$('#linkChips .chip-btn').forEach(function (o) { o.classList.remove('active'); });
+      c.classList.add('active');
+      var next = c.dataset.link;
+      if (next === 'connected' || next === 'connecting') { connect(); return; }
+      disconnect(next);
+      if (next === 'disconnected' || next === 'error') { startRetry(); }
+    });
+  });
+
+  $('#simVoice').addEventListener('click', function () {
+    board.la = true;
+    delete board.lb; delete board.lm;
+    addLog('EVT CMD id=la conf=0.94');
+    notify('voz');
+  });
+
+  $('#toggleInspect').addEventListener('click', function (e) {
+    var on = document.body.classList.toggle('inspect');
+    e.target.textContent = on ? 'ocultar' : 'activar';
+  });
+
+  // ---------- presets: ?link=disconnected  ?ac=la ----------
+  var q = {};
+  location.search.replace(/^\?/, '').split('&').forEach(function (kv) {
+    var p = kv.split('=');
+    if (p[0]) { q[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || ''); }
+  });
+
+  if (q.ac && NAMES[q.ac]) { board[q.ac] = true; }
+  if (q.link && DOT.hasOwnProperty(q.link)) {
+    link = q.link;
+    if (q.link === 'connected') {
+      Object.keys(board).forEach(function (k) { if (board[k]) { app[k] = true; } });
+    }
+  }
+
+  renderConn();
+  renderCards();
+  addLog('mockup landscape — sin hardware');
+
+  if (activeIds().length && link === 'connected') { notify('tablero'); }
+
+  if (link === 'connecting') { connect(); }
+  else if (link === 'disconnected') { startRetry(); }
+})();
+</script>
+</body>
+</html>

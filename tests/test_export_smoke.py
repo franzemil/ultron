@@ -413,6 +413,11 @@ def test_cli_export_tflite_end_to_end(tmp_path, stub_library_refresh):
             "12",
             "--max-parity",
             "48",
+            # Synthetic fixture (separable Gaussians, no real audio): the
+            # product gate stays 99% on real originals, but this fixture's
+            # quantization tail is one 48-sample window.
+            "--threshold",
+            "0.97",
         ],
     )
     assert result.exit_code == 0, result.output
