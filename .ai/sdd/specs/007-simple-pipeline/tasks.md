@@ -11,6 +11,7 @@
 | FR-049, FR-050, NFR-012, NFR-013, US-014 | T7 |
 | FR-051 | T5, T6, T8 |
 | FR-052, FR-053, FR-054, NFR-016, US-015 | T2 |
+| FR-055 | T2 |
 | D-020 (archived specs, global IDs) | T1 |
 
 This spec **is** the v1 product — see [.ai/sdd/PLAN.md](../../PLAN.md). The archived specs
@@ -56,9 +57,9 @@ boxes are checked where the host side is proven.
   archive.
 
 ### T2 — Collapse the CLI; keep dataset zip (3 h)
-- Covers: FR-052, FR-053, FR-054, NFR-016, US-015. Deps: T1. Priority: Must.
+- Covers: FR-052, FR-053, FR-054, FR-055, NFR-016, US-015. Deps: T1. Priority: Must.
 - Checklist:
-  - [x] `cli.py` exposes `collect`, `train`, `export` and `dataset export|import` only
+  - [x] `cli.py` exposes `collect`, `train`, `export`, `listen` and `dataset export|import` only
   - [x] Delete `augment.py`, `noise.py`, `synth.py`, `tts.py`, `split.py`, `record_long.py`,
         `config.py`, `clean.py`, `esp32_bench.py`, `esp32_commands.py`, `esp32_deploy.py`,
         `esp32_placeholder.py`
@@ -67,7 +68,7 @@ boxes are checked where the host side is proven.
   - [x] Rewrite `test_cli.py`; delete tests for removed modules; keep `test_dataset_zip.py`
   - [x] Drop `silero-vad` and `imageio-ffmpeg` from `cli/pyproject.toml`; `uv sync` clean
 - Likely files: `cli/src/ultron/*`, `cli/pyproject.toml`, `tests/*`.
-- Verify: `uv run ultron --help` lists exactly `collect`, `train`, `export`, `dataset`;
+- Verify: `uv run ultron --help` lists exactly `collect`, `train`, `export`, `listen`, `dataset`;
   `uv run ultron dataset export --out /tmp/u.zip && uv run ultron dataset import /tmp/u.zip
   --dest /tmp/u-restore` restores byte-identical WAVs; `uv run pytest` green.
 

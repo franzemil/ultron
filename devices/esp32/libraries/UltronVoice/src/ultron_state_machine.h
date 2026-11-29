@@ -81,6 +81,7 @@ typedef struct {
   ultron_state state;
   uint32_t window_start_ms; /* command window timer origin */
   bool window_refreshed;    /* at most one refresh per window */
+  uint8_t wake_hits;        /* consecutive windows that passed the wake gate */
   ultron_emit_fn emit;
   void *emit_user;
   uint32_t windows_seen;    /* DBG counter: classified windows processed */

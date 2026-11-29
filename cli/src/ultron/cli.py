@@ -30,6 +30,57 @@ app.command(name="train")(train_command)
 app.command(name="export")(export_command)
 
 
+@app.command(name="listen")
+def listen_command(
+    seconds: float = typer.Option(120.0, "--seconds", "-s", help="How long to listen."),
+    port: str = typer.Option(
+        "", "--port", "-p", help="Serial port (default: first USB serial device)."
+    ),
+    baud: int = typer.Option(115200, "--baud", help="Nominal baud (USB-CDC ignores it)."),
+    evt_only: bool = typer.Option(
+        False, "--evt-only", help="Print only EVT lines (hide DBG pred=)."
+    ),
+    command_id: str = typer.Option(
+        "", "--id", "-i", help="One command id to keep (e.g. la)."
+    ),
+    raw: bool = typer.Option(False, "--raw", help="No timestamps (plain log)."),
+    log: str = typer.Option("", "--log", help="Also write the raw lines to this file."),
+) -> None:
+    """Stream the XIAO console for N seconds — use it to review wake/command."""
+    from ultron import esp32_console
+    from ultron.device_record import DeviceError, detect_port
+
+    try:
+        chosen = port or detect_port()
+    except DeviceError as exc:
+        typer.secho(f"error: {exc}", err=True, fg=typer.colors.RED)
+        raise typer.Exit(code=2) from exc
+    argv = [
+        "--port", chosen,
+        "--baud", str(baud),
+        "--seconds", str(seconds),
+    ]
+    if evt_only:
+        argv.append("--evt-only")
+    if command_id:
+        argv += ["--id", command_id]
+    if raw:
+        argv.append("--raw")
+    if log:
+        argv += ["--log", log]
+    raise typer.Exit(code=esp32_console.main(argv))
+
+
+@dataset.command(name="inspect")
+def dataset_inspect(
+    path: str = typer.Argument("dataset", help="Dataset directory to inspect (default dataset/)."),
+) -> None:
+    """Report duration/level/verdict per clip; flags CONSTANT or SILENT mics."""
+    from ultron.dataset import inspect_wavs
+
+    raise typer.Exit(code=inspect_wavs(path))
+
+
 @dataset.command(name="export")
 def dataset_export(
     path: str = typer.Argument("dataset", help="Dataset directory to zip (default dataset/)."),

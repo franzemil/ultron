@@ -27,6 +27,7 @@ companion board, the bench and the Edge Impulse key are removed from the tree (s
 | FR-051 | [Local-only](#local-only) |
 | FR-052, NFR-016 | [CLI](#cli) |
 | FR-053, FR-054, US-015 | [Dataset zip utility](#dataset-zip-utility) |
+| FR-055 | [CLI](#cli), [Library and example](#library-and-example) |
 | NFR-012, NFR-013 | [Library and example](#library-and-example) |
 | NFR-014 | [Export and library refresh](#export-and-library-refresh) |
 | NFR-015 | [Reproducibility](#reproducibility) |
@@ -38,15 +39,15 @@ ultron
 ├── collect   --label L --count N [--source host|device] [--seconds 2] [--device …] [--out …]
 ├── train     [--labels wake,noise,la,lb] [--seed 42] [--epochs 300]
 ├── export    [--checkpoint build/checkpoint.pt] [--features build/features.npz]
+├── listen    [--seconds 120] [--port …] [--evt-only] [--raw] [--log FILE]
 └── dataset
     ├── export [dataset] [--out dataset_export.zip]
     └── import <zip> [--dest dataset] [--force]
 ```
 
-Three pipeline commands, no sub-apps other than the retained `dataset export/import` utility
-(`dataset`, `augment`, `synth`, `esp32`, `train run/sweep`, `export tflite` sub-commands are gone).
-Shared options resolve to `dataset/originals`, `build/` and `model/` defaults so the documented
-recipe needs no flags.
+Three pipeline commands plus the `listen` device-review utility and the retained
+`dataset export/import` utility (the other sub-apps are gone). Shared options resolve to
+`dataset/originals`, `build/` and `model/` defaults so the documented recipe needs no flags.
 
 Implementation: `cli/src/ultron/cli.py` holds the Typer app; the heavy imports stay inside the
 command bodies (`torch` only in `train`, `onnx2tf`/`tensorflow` only in `export`) so `--help` and
@@ -79,6 +80,14 @@ data-safety path (FR-053, FR-054):
   `--force` is given; it never deletes anything.
 - Round-trip is byte-identical; `tests/test_dataset_zip.py` stays and covers it.
 
+## Device review
+`ultron listen --seconds 120` wraps the stdlib serial reader (`esp32_console.py`) and prints
+timestamped lines from the XIAO: `DBG pred=` per window plus `EVT WAKE/CMD/TIMEOUT/ERROR`
+(FR-055). `--port` defaults to the first USB serial device; `--evt-only` hides prediction lines,
+`--id la` keeps wake/timeout/error plus only that command id, `--raw` drops timestamps and
+`--log` also writes the raw lines. A silent port exits non-zero — it is a hung/absent board,
+never an empty room.
+
 ## Host batch capture
 
 `cli/src/ultron/record.py` is rewritten around one loop (US-010):
@@ -108,6 +117,9 @@ One sketch (`devices/esp32/batch_recorder/batch_recorder.ino`) and one host driv
   byte-compatible (FR-040).
 - On a length mismatch or `ERR`, the host discards the partial take, retries once, then exits
   non-zero naming the last good clip (FR-045).
+- If the board is running `ultron_voice`, the host prompts to flash `batch_recorder` (compile →
+  upload via `arduino-cli`), waits for the reboot and retries once. `--flash/--no-flash` answers
+  the prompt up front (`--flash` is what non-interactive runs use).
 - USB serial runs at 115200 baud (native USB-CDC ignores the nominal rate;
   32 KB/s of PCM has ample headroom because each take is buffered).
 
@@ -165,6 +177,24 @@ Changes:
 
 The example sketch (`devices/esp32/ultron_voice/ultron_voice.ino`) becomes ~25 lines: `begin()`,
 `poll()`, print the event. No pin map, no `onCommand` relay seam, no `outputs.cpp`.
+
+## Device schedule and feedback
+
+The example sketch runs the offline schedule (owner amendment 2026-11-28):
+
+```text
+idle → "hey ultron" → play "Escuchando" → 5 s window → CMD → play "Ejecutado" → idle
+```
+
+- Clips: `assets/escuchando.wav` (441 ms) and `assets/ejecutado.wav` (468 ms), embedded in
+  `devices/esp32/ultron_voice/clips.h` by `scripts/gen_feedback_clips.py`; no runtime TTS.
+- Output: MAX98357A on **I2S1** (BCLK GPIO3, LRC GPIO4, DIN GPIO5); the PDM mic keeps I2S0.
+- On `Wake`, the sketch plays the clip, then calls `voice.flushCapture()` and
+  `voice.restartListeningWindow()`: the device never classifies its own speaker and the full
+  5 s window starts at playback end.
+- On `Command`, it plays "Ejecutado" and flushes before returning to idle.
+- Playback blocks `poll()`, which is why the flush is explicit; the next window needs 2 s of
+  fresh audio before the first classification.
 
 ## Removed surface
 

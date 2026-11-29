@@ -130,6 +130,55 @@ def validate(path) -> int:
     return 0
 
 
+def inspect_wavs(path="dataset") -> int:
+    """Print duration/level/verdict for every WAV under <path>.
+
+    Catches the failure this tool exists for: a dead microphone writes a
+    constant sample (CONSTANT) or a silent stream (SILENT) that still has the
+    right 16 kHz/16-bit/mono format, so format validation alone passes.
+    """
+    import numpy as np
+
+    if not os.path.isdir(path):
+        _fail(f"not a directory: {path}")
+    wavs = _iter_wavs(path)
+    if not wavs:
+        _fail(f"no wav files under {path}")
+
+    print(f"{'file':28} {'sec':>5} {'rms dB':>7} {'peak dB':>7}  verdict")
+    bad = 0
+    for wav in wavs:
+        try:
+            info = _wav_info(wav)
+            with wave.open(wav, "rb") as w:
+                raw = w.readframes(w.getnframes())
+            x = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+        except Exception as exc:  # noqa: BLE001
+            print(f"{os.path.basename(wav):28} {'-':>5} {'-':>7} {'-':>7}  UNREADABLE ({exc})")
+            bad += 1
+            continue
+        seconds = info["nframes"] / info["framerate"] if info["framerate"] else 0.0
+        if len(x) == 0:
+            rms_db = peak_db = float("nan")
+            verdict = "EMPTY"
+        else:
+            rms = float(np.sqrt(np.mean(x * x)))
+            peak = float(np.max(np.abs(x)))
+            rms_db = 20 * np.log10(max(rms, 1e-9) / 32768)
+            peak_db = 20 * np.log10(max(peak, 1e-9) / 32768)
+            if np.all(x == x[0]):
+                verdict = "SILENT" if x[0] == 0 else "CONSTANT"
+            elif peak < 200:
+                verdict = "SILENT"
+            else:
+                verdict = "OK"
+        if verdict != "OK":
+            bad += 1
+        print(f"{os.path.basename(wav):28} {seconds:5.2f} {rms_db:7.1f} {peak_db:7.1f}  {verdict}")
+    print(f"\n{len(wavs) - bad}/{len(wavs)} clip(s) OK")
+    return 0 if bad == 0 else 1
+
+
 def validate_registry(path="model/registry.json"):
     """Validate registry.json against the schema. Returns (ok, errors)."""
     import json
@@ -244,13 +293,15 @@ def import_zip(zip_path, dest="dataset", force=False):
         names = [n for n in z.namelist() if not n.endswith("/")]
         if not names:
             _fail(f"zip contains no files: {zip_path}")
-        first = names[0].split("/")[0]
-        base = os.path.basename(os.path.normpath(dest))
+        # Strip the archive's single common root (e.g. dataset/...) regardless        # of the destination name, so `import --dest dataset` cannot nest it as
+        # dataset/dataset/...
+        roots = {name.split("/")[0] for name in names}
+        strip_root = len(roots) == 1 and all("/" in name for name in names)
         for name in names:
             parts = name.split("/")
             if parts[0] in ("..", ".") or name.startswith("/"):
                 continue  # zip-slip guard
-            rel = "/".join(parts[1:]) if parts[0] == first and first != base else name
+            rel = "/".join(parts[1:]) if strip_root else name
             if not rel or rel.startswith(".."):
                 continue
             target = os.path.join(dest, rel)

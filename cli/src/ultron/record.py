@@ -198,6 +198,11 @@ def collect_command(
     yes: bool = typer.Option(
         False, "--yes", "-y", help="Accept every take without prompting (CI)."
     ),
+    flash: Optional[bool] = typer.Option(
+        None,
+        "--flash/--no-flash",
+        help="Flash batch_recorder if the XIAO runs the voice sketch (default: ask).",
+    ),
 ) -> None:
     """Batch-capture training clips from the host mic or the XIAO."""
     registry = _registry()
@@ -217,6 +222,7 @@ def collect_command(
             seconds=seconds,
             port=device,
             out=out,
+            flash=flash,
         )
         return
     if source != "host":

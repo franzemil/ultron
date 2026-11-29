@@ -31,11 +31,14 @@ never silently resamples.
 ```bash
 uv run ultron collect --label lb --count 20 --source device
 uv run ultron collect --label lb --count 20 --source device --device /dev/cu.usbmodem2101
+uv run ultron collect --label lb --count 20 --source device --flash   # auto-flash recorder
 ```
 
 The host drives `devices/esp32/batch_recorder/batch_recorder.ino` over USB
 serial (115200 nominal; native USB-CDC ignores the rate), receives raw PCM and
-writes the WAVs itself:
+writes the WAVs itself. If the board is still running the voice sketch, the
+command offers to flash the recorder and retries; answer up front with
+`--flash` or `--no-flash`.
 
 ```text
 host → device : BATCH <label> <count> <seconds>\n

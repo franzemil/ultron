@@ -3,6 +3,8 @@
 #include "ultron_features.h"
 
 #include <Arduino.h>
+#include <math.h>
+#include <string.h>
 
 namespace ultron {
 
@@ -34,6 +36,15 @@ void FeatureExtractor::end() {
   mfcc_ = nullptr;
 }
 
+void FeatureExtractor::reset() {
+  memset(g_ring, 0, sizeof(g_ring));
+  write_index_ = 0;
+  since_hop_ = 0;
+  pushed_ = 0;
+  windows_ = 0;
+  hop_ready_ = false;
+}
+
 void FeatureExtractor::push(const int16_t *samples, size_t n) {
   if (samples == nullptr) return;
   for (size_t i = 0; i < n; i++) {
@@ -56,6 +67,16 @@ double FeatureExtractor::windowMean() const {
     sum += (double)g_ring[(write_index_ + i) % kRingSamples];
   }
   return sum / (double)kRingSamples;
+}
+
+double FeatureExtractor::windowRms() const {
+  const double mean = windowMean();
+  double sum = 0.0;
+  for (size_t i = 0; i < kRingSamples; i++) {
+    const double d = (double)g_ring[(write_index_ + i) % kRingSamples] - mean;
+    sum += d * d;
+  }
+  return sqrt(sum / (double)kRingSamples);
 }
 
 bool FeatureExtractor::buildWindowInt8(float scale, int zero_point, int8_t *out) {

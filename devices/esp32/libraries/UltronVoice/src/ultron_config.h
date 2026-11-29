@@ -9,19 +9,19 @@
  *
  * CI guard: tests/test_esp32_config.py re-renders and fails on drift.
  *
- * config sha256 : 0636d6a6fd6a156d0107da13dca86ad030642432e97915eec6ee50aab8bcdbd2
- * library version: 0.1.3  (library.properties, bumped by gen_esp32_library.py)
+ * config sha256 : 0823ace07b9033ec4bb9ccc91dcaab27f87c51953254efe4585f72912b9e6ed3
+ * library version: 0.1.8  (library.properties, bumped by gen_esp32_library.py)
  * class order   : wake noise lb la
- * order source  : derived: wake, noise, then trained commands in registry order
+ * order source  : build/labels.json (export artifact)
  * window        : 5.0 s
  */
 
 #ifndef ULTRON_CONFIG_H
 #define ULTRON_CONFIG_H
 
-#define ULTRON_CONFIG_SHA256 "0636d6a6fd6a156d0107da13dca86ad030642432e97915eec6ee50aab8bcdbd2"
-#define ULTRON_LIBRARY_VERSION "0.1.3"
-#define ULTRON_CLASS_ORDER_SOURCE "derived: wake, noise, then trained commands in registry order"
+#define ULTRON_CONFIG_SHA256 "0823ace07b9033ec4bb9ccc91dcaab27f87c51953254efe4585f72912b9e6ed3"
+#define ULTRON_LIBRARY_VERSION "0.1.8"
+#define ULTRON_CLASS_ORDER_SOURCE "build/labels.json (export artifact)"
 
 /* Frozen class order — the model's output index mapping (spec 002 TD-012). */
 #define ULTRON_NUM_CLASSES 4
@@ -51,7 +51,7 @@ static const struct {
         "la",
         "LA",
         3,
-        0.8f,
+        0.6f,
         0.1f,
         "steady",
         "la,lb,lm",
@@ -60,7 +60,7 @@ static const struct {
         "lb",
         "LB",
         2,
-        0.8f,
+        0.6f,
         0.1f,
         "steady",
         "lb",

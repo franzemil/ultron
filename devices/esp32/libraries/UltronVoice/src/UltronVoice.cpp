@@ -14,6 +14,9 @@ namespace {
 constexpr size_t kChunkSamples = 1600;  /* 100 ms @ 16 kHz */
 constexpr uint32_t kWindowMs = 2000;    /* analysis window */
 constexpr uint8_t kMaxMicFailures = 5;
+/* Room tone / silence gate: ~-44 dBFS RMS. Below this the window cannot wake or
+ * command, no matter what the model says. */
+constexpr double kSilenceRms = 200.0;
 }  // namespace
 
 /* ── event sink ──────────────────────────────────────────────────────────── */
@@ -172,6 +175,13 @@ void UltronVoice::classify() {
     return;
   }
 
+  /* Silence gate: a quiet window is `noise` by definition. This is what stops
+   * room tone / fan noise from being forced into wake or a command class. */
+  if (features_.windowRms() < kSilenceRms) {
+    for (int i = 0; i < ULTRON_NUM_CLASSES; i++) scores_[i] = 0.0f;
+    scores_[ULTRON_NOISE_CLASS] = 1.0f;
+  }
+
   last_infer_ms_ = ultron::infer_lastLatencyUs() / 1000u;
   last_window_ms_ = millis() - win_t0;
 
@@ -185,6 +195,21 @@ void UltronVoice::classify() {
   }
 
   ultron_sm_update(&sm_, scores_, now - kWindowMs, now);
+}
+
+/* ── feedback support ────────────────────────────────────────────────────── */
+
+void UltronVoice::flushCapture() {
+  features_.reset();
+  /* Drain the PDM backlog collected while the speaker was playing. */
+  for (int i = 0; i < 8; i++) {
+    if (mic_.read(chunk_, kChunkSamples) == 0) break;
+  }
+}
+
+void UltronVoice::restartListeningWindow() {
+  sm_.window_start_ms = millis();
+  sm_.window_refreshed = false;
 }
 
 /* ── loop ────────────────────────────────────────────────────────────────── */

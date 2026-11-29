@@ -43,6 +43,11 @@ class FeatureExtractor {
    * holds the newest 2 s, so no audio is analysed twice). */
   void push(const int16_t *samples, size_t n);
 
+  /* Drop everything captured so far (used after the device's own playback, so
+   * the microphone never classifies the speaker). The next window needs a full
+   * 2 s of fresh audio. */
+  void reset();
+
   bool hopReady() const { return hop_ready_; }
 
   /* Number of classified windows produced so far (monotonic). */
@@ -50,6 +55,10 @@ class FeatureExtractor {
 
   /* Mean of the most recent 2 s window (used for DC-offset correction). */
   double windowMean() const;
+
+  /* RMS of the most recent 2 s window after removing its mean (used by the
+   * silence gate so room tone can never cross a wake/command gate). */
+  double windowRms() const;
 
   /* Build the int8 model input for the most recent 2 s window and clear the
    * hop flag. `scale`/`zero_point` come from the interpreter's input tensor.

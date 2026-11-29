@@ -38,6 +38,7 @@ static void emit_timeout(ultron_sm *sm, uint32_t now_ms) {
   evt.t_ms = now_ms;
   emit(sm, &evt);
   sm->state = ULTRON_SM_WAKE_LISTEN;
+  sm->wake_hits = 0;
 }
 
 /* ── public API ──────────────────────────────────────────────────────────── */
@@ -67,6 +68,11 @@ const char *ultron_sm_state_name(ultron_state st) {
   return "?";
 }
 
+/* Consecutive wake-gate windows required before a wake is accepted. Two hops
+ * (500 ms apart) suppress single-window false positives while staying inside
+ * the wake response budget. */
+#define ULTRON_WAKE_HITS_REQUIRED 2
+
 ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t window_start_ms,
                               uint32_t now_ms) {
   (void)window_start_ms; /* kept for the contract; v1 decisions are score-only */
@@ -76,11 +82,25 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
   sm->windows_seen++;
 
   const int winner = argmax_scores(scores, cfg->n_classes);
+  float runner_up = 0.0f;
+  for (int i = 0; i < cfg->n_classes; i++) {
+    if (i != winner && scores[i] > runner_up) runner_up = scores[i];
+  }
+
+  const bool wake_gate =
+      winner == cfg->wake_class && scores[cfg->wake_class] >= cfg->wake_threshold &&
+      (scores[cfg->wake_class] - runner_up) >= cfg->wake_margin;
 
   if (sm->state == ULTRON_SM_WAKE_LISTEN) {
-    /* Wake ≥ wake_threshold + margin. Below the gate nothing is emitted. */
-    if (winner == cfg->wake_class &&
-        scores[cfg->wake_class] >= cfg->wake_threshold + cfg->wake_margin) {
+    if (!wake_gate) {
+      sm->wake_hits = 0;
+      return sm->state;
+    }
+    if (++sm->wake_hits < ULTRON_WAKE_HITS_REQUIRED) {
+      return sm->state; /* need a second consecutive window */
+    }
+    sm->wake_hits = 0;
+    {
       ultron_event evt;
       memset(&evt, 0, sizeof(evt));
       evt.type = ULTRON_EVT_WAKE;
@@ -97,7 +117,7 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
   }
 
   /* ── LISTENING ─────────────────────────────────────────────────────────── */
-  if (winner == cfg->wake_class) {
+  if (wake_gate) {
     if (!sm->window_refreshed) {
       sm->window_start_ms = now_ms;
       sm->window_refreshed = true;
@@ -105,11 +125,7 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
   } else {
     const ultron_cmd_gate *gate = gate_for_class(cfg, winner);
     if (gate != NULL) {
-      float runner_up = 0.0f;
-      for (int i = 0; i < cfg->n_classes; i++) {
-        if (i != winner && scores[i] > runner_up) runner_up = scores[i];
-      }
-      if (scores[winner] >= gate->threshold + gate->margin &&
+      if (scores[winner] >= gate->threshold &&
           (scores[winner] - runner_up) >= gate->margin) {
         ultron_event evt;
         memset(&evt, 0, sizeof(evt));
@@ -120,6 +136,7 @@ ultron_state ultron_sm_update(ultron_sm *sm, const float *scores, uint32_t windo
         evt.t_ms = now_ms;
         emit(sm, &evt);
         sm->state = ULTRON_SM_WAKE_LISTEN;
+        sm->wake_hits = 0;
         return sm->state;
       }
     }

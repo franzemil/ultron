@@ -14,9 +14,9 @@ no ``flock``; ``lockf`` has no ``-c``, so wrap a shell):
 A silent port is a hardware fault (hung chip), not an empty room: this script says so
 explicitly and exits non-zero, so callers never mistake "no bytes" for "no events".
 
-Usage (normally called by ``ultron collect --source device``)::
+Usage::
 
-    uv run python -m ultron.esp32_console --port /dev/cu.usbmodem2101 --seconds 40
+    uv run ultron listen --seconds 40 --port /dev/cu.usbmodem2101
 """
 
 from __future__ import annotations
@@ -52,6 +52,25 @@ def open_console(port: str, baud: int) -> int:
     return fd
 
 
+def keep_line(text: str, wanted: str) -> bool:
+    """Filter console lines to a single selected command.
+
+    With no selection every line is kept. With a selection, wake, timeout and
+    error events are always kept (they frame the interaction), command events
+    only for the chosen id, and prediction lines only for wake or that id.
+    """
+    if not wanted:
+        return True
+    if text.startswith(("EVT WAKE", "EVT TIMEOUT", "EVT ERROR")):
+        return True
+    if text.startswith("EVT CMD"):
+        return f"id={wanted} " in text or text.endswith(f"id={wanted}")
+    if "DBG pred=" in text:
+        pred = text.split("DBG pred=", 1)[1].split()[0]
+        return pred == "wake" or pred == wanted
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=DEFAULT_PORT)
@@ -61,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
         "--evt-only",
         action="store_true",
         help="print only EVT contract lines (what hosts/bench parse)",
+    )
+    parser.add_argument(
+        "--id",
+        default="",
+        help="one command id to keep (wake/timeout/error always kept)",
     )
     parser.add_argument("--raw", action="store_true", help="no timestamps (plain log file)")
     parser.add_argument(
@@ -72,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         "--log", type=Path, default=None, help="also write the raw lines to this file"
     )
     args = parser.parse_args(argv)
+    wanted = args.id.strip()
 
     if not os.path.exists(args.port):
         print(f"esp32 console: {args.port} does not exist (board unplugged?)", file=sys.stderr)
@@ -131,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
                 if is_evt:
                     evt_lines += 1
                 if args.evt_only and not is_evt:
+                    continue
+                if not keep_line(text, wanted):
                     continue
                 if args.quiet:
                     continue

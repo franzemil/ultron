@@ -34,7 +34,8 @@ Archived design (historical record only): [`archive/specs/`](archive/specs/) —
 | 3. Export | `ultron export` | int8 TFLite + refreshed/versioned `devices/esp32/libraries/UltronVoice` |
 
 Data safety utility: `ultron dataset export` / `ultron dataset import` zip and restore the
-recordings.
+recordings. Device review: `ultron listen --seconds 120` streams the XIAO console (wake/command
+lines).
 
 ## Scope
 

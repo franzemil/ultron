@@ -101,6 +101,11 @@ class UltronVoice {
   bool ready() const { return ready_; }
   const char *stateName() const { return ultron_sm_state_name(sm_.state); }
   uint32_t windowsSeen() const { return sm_.windows_seen; }
+  /* Drop the microphone backlog and restart the command window. The sketch
+   * calls this after playing its own feedback clip, so the device never
+   * classifies the speaker and the next 5 s starts at playback end. */
+  void flushCapture();
+  void restartListeningWindow();
   /* Last classified window: latency of the whole NFR-001 budget and of Invoke(). */
   uint32_t lastWindowMs() const { return last_window_ms_; }
   uint32_t lastInferenceMs() const { return last_infer_ms_; }

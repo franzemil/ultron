@@ -1,21 +1,40 @@
 /*
- * ultron_voice — minimal v1 example (spec 007).
+ * ultron_voice — v1 offline schedule (spec 007).
  *
- * The UltronVoice library does all the voice work (PDM capture, MFCC,
- * TFLite-Micro, wake/command state machine). This sketch only prints events.
- * Relays, lights or anything else you want to drive belong here in your own
- * copy — the library never touches an output pin.
+ *   idle (WAKE_LISTEN)
+ *     → "hey ultron" accepted
+ *     → play "Escuchando"
+ *     → 5 s command window (luz alta / luz baja)
+ *     → play "Ejecutado"
+ *     → back to idle
  *
- * Compile/flash with arduino-cli (see README):
- *   arduino-cli compile --libraries devices/esp32/libraries \
- *     --fqbn esp32:esp32:XIAO_ESP32S3 devices/esp32/ultron_voice
+ * The UltronVoice library owns capture, MFCC, TFLM and the wake/command state
+ * machine. This sketch owns the two fixed audio clips and the schedule; it
+ * never touches the microphone or the model.
+ *
+ * Speaker (hardware-validated 2026-11-20): MAX98357A on I2S1,
+ * BCLK D2/GPIO3, LRC D3/GPIO4, DIN D4/GPIO5, amp VIN on 5 V VBUS.
  */
 
 #include <Arduino.h>
 
 #include <UltronVoice.h>
 
+#include "feedback.h"
+
 UltronVoice voice;
+
+namespace {
+
+void playBlocking(ultron::FeedbackClip clip) {
+  if (ultron::feedback_play(clip, millis()) == 0) return;
+  while (ultron::feedback_playing()) {
+    ultron::feedback_service(millis());
+    delay(1);
+  }
+}
+
+}  // namespace
 
 void setup() {
   Serial.begin(115200);
@@ -23,7 +42,13 @@ void setup() {
   while (!Serial && (millis() - t0) < 2000) {
     delay(10);
   }
+
   voice.begin();
+
+  if (!ultron::feedback_begin()) {
+    Serial.println("EVT ERROR code=SPK_INIT_FAILED");
+    while (true) delay(1000);  // no speaker = no schedule; fail loud
+  }
 }
 
 void loop() {
@@ -32,15 +57,25 @@ void loop() {
 
   switch (ev.type) {
     case UltronVoice::Type::Wake:
-      Serial.println("app: wake");
+      Serial.println("app: wake → escuchando");
+      playBlocking(ultron::kFeedbackEscuchando);
+      /* The device heard itself: drop that audio and give the command its full
+       * 5 s window starting now. */
+      voice.flushCapture();
+      voice.restartListeningWindow();
       break;
+
     case UltronVoice::Type::Command:
       Serial.print("app: command ");
       Serial.println(ev.id != nullptr ? ev.id : "?");
+      playBlocking(ultron::kFeedbackEjecutado);
+      voice.flushCapture();
       break;
+
     case UltronVoice::Type::Timeout:
-      Serial.println("app: timeout");
+      Serial.println("app: timeout → idle");
       break;
+
     case UltronVoice::Type::Error:
       Serial.print("app: error ");
       Serial.println(ev.errorCode != nullptr ? ev.errorCode : "?");

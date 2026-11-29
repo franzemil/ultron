@@ -33,14 +33,17 @@ later through the exact same three steps.
 3. One command converts to int8 TFLite and refreshes the Arduino library (flatbuffer, thresholds,
    class order, vendored MFCC) with a version bump.
 4. The library exposes recognition as events only; a ~25-line example sketch compiles for the XIAO.
-5. The CLI surface stays at three pipeline commands, plus a `dataset export/import` utility so
-   recordings survive worktrees and machines.
+5. The CLI surface stays at three pipeline commands, plus `listen` (device console review) and a
+   `dataset export/import` utility so recordings survive worktrees and machines.
+6. The example sketch runs the offline schedule: wake → "Escuchando" → 5 s window →
+   "Ejecutado" → idle.
 
 ## Non-Goals
 
 - **No actuation** — no relays, pin maps, behavior contracts or 9-channel companion board
   *(owner decision 2026-11-27: the library emits events; the sketch acts)*.
-- **No audio feedback** — no "Escuchando"/confirmation clips or playback-overlap timing.
+- **No audio feedback beyond the two fixed clips** — the device schedule plays "Escuchando" after a
+  wake and "Ejecutado" after a command; there is no runtime TTS and no other speech.
 - **No synthetic data, augmentation or VAD splitting** — fixed-length batch clips only.
 - **No Edge Impulse, Pi, Orange Pi or cross-target parity** — single target.
 - **No host inference CLI, benchmark, power probe or self-test score script.**
@@ -51,7 +54,7 @@ later through the exact same three steps.
 
 - Wake phrase is fixed: **"hey ultron"**; commands are Spanish (`model/registry.json`).
 - Primary speaker: the owner; primary room: the deployment room.
-- Device: **Seeed XIAO ESP32S3 Sense** (PDM mic GPIO40 clk / GPIO41 data).
+- Device: **Seeed XIAO ESP32S3 Sense** (PDM mic GPIO42 clk / GPIO41 data).
 - PyTorch is the source of truth; the Arduino library is the only deployment artifact.
 - Dev host: macOS arm64; Python 3.11+ via `uv`.
 - Reproducibility: seed **42**, pinned tool versions, dataset counts in the PR description.
@@ -144,7 +147,8 @@ named `{label}_{mic}_{nn}.wav`, where `mic` is `local` (host) or `dev` (XIAO) an
 free two-digit sequence.
 
 **FR-041 (Must)** — WHEN `ultron collect --source device` runs, THE SYSTEM SHALL drive the XIAO
-batch sketch over USB serial and write the received PCM as valid clips per FR-040.
+batch sketch over USB serial and write the received PCM as valid clips per FR-040; IF the XIAO
+is running the voice sketch, THE SYSTEM SHALL offer to flash `batch_recorder` and retry.
 
 **FR-042 (Should)** — WHILE an interactive host batch is running, THE SYSTEM SHALL accept `r`
 (re-record the current clip) and `s` (skip it) without counting the rejected take.
@@ -179,13 +183,18 @@ THE SYSTEM SHALL NOT bump the library version.
 with no network access requirement.
 
 **FR-052 (Should)** — THE SYSTEM SHALL expose exactly three pipeline commands
-(`collect`, `train`, `export`) plus the `dataset export/import` utility and version/help.
+(`collect`, `train`, `export`) plus the `listen` device-review command, the
+`dataset export/import` utility and version/help.
 
 **FR-053 (Must)** — WHEN `ultron dataset export` runs, THE SYSTEM SHALL write one zip archive
 containing the dataset tree, so recordings survive worktree cleanup.
 
 **FR-054 (Must)** — WHEN `ultron dataset import <zip>` runs, THE SYSTEM SHALL restore the dataset
 tree under `--dest`, refusing to overwrite existing files unless `--force` is given.
+
+**FR-055 (Must)** — WHEN `ultron listen --seconds N` runs, THE SYSTEM SHALL stream the XIAO
+console for N seconds and print every `EVT`/`DBG` line, with `--evt-only`, `--id <id>`, `--raw`
+and `--log` options for review.
 
 ## Contracts
 
@@ -229,7 +238,7 @@ sample's argmax labels.
 dataset counts and the pinned tool versions recorded in the PR description.
 
 **NFR-016 (Surface)** — The CLI SHALL expose no pipeline command other than `collect`, `train`
-and `export`; `dataset export/import` is the only retained utility sub-command.
+and `export`; `listen` (device review) and `dataset export/import` are the retained utilities.
 
 ## Constraints
 
@@ -274,7 +283,7 @@ A: **Resolved.** No; IDs are global, so v1 starts at FR-039 (D-020).
 - 20 host clips and 20 device clips per label exist for `la` and `lb`, all valid.
 - `ultron train` and `ultron export` complete in one run each; parity ≥ 99%.
 - The example sketch compiles, flashes, and prints `EVT WAKE` then `EVT CMD id=la`.
-- `ultron --help` lists exactly `collect`, `train`, `export` and `dataset export/import`.
+- `ultron --help` lists exactly `collect`, `train`, `export`, `listen` and `dataset export/import`.
 - `dataset export` → `dataset import` round-trips every recorded WAV.
 
 ## Risks
@@ -289,6 +298,6 @@ A: **Resolved.** No; IDs are global, so v1 starts at FR-039 (D-020).
 
 ## Confirm before building
 
-No implementation before `tasks:approved`. The implementing agent restates FR-039…FR-054,
+No implementation before `tasks:approved`. The implementing agent restates FR-039…FR-055,
 NFR-012…NFR-016 and US-010…US-015 before starting, and stops if any owner decision above is
 reopened.

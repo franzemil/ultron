@@ -40,6 +40,10 @@ class DeviceError(RuntimeError):
     """Loud device/protocol failure."""
 
 
+class WrongFirmwareError(DeviceError):
+    """The XIAO is running ultron_voice, not batch_recorder."""
+
+
 class SerialStream:
     """Minimal buffered reader/writer over a raw file descriptor."""
 
@@ -102,6 +106,42 @@ def _parse_clip_header(line: str) -> int:
         raise DeviceError(f"bad byte count in: {line!r}") from exc
 
 
+def _handshake(stream, label: str, count: int, seconds: float) -> None:
+    """Send BATCH until READY; tolerate boot noise and stale lines.
+
+    Two attempts cover the "BATCH was written while the board was still
+    booting" case. The voice-firmware verdict requires several console lines,
+    so a single leftover line from a previous sketch cannot trigger it.
+    """
+    voice_lines = 0
+    for _attempt in range(2):
+        stream.write(f"BATCH {label} {count} {seconds:g}\n")
+        seen_voice = 0
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            try:
+                line = stream.readline(timeout=max(0.1, deadline - time.monotonic()))
+            except DeviceError:
+                break
+            if line == "READY":
+                return
+            if line.startswith("ERR"):
+                raise DeviceError(f"device did not accept BATCH ({line})")
+            if any(
+                token in line
+                for token in ("WAKE_LISTEN", "LISTENING", "pred=", "EVT WAKE", "EVT CMD")
+            ):
+                seen_voice += 1
+        voice_lines = max(voice_lines, seen_voice)
+        time.sleep(0.2)
+    if voice_lines >= 3:
+        raise WrongFirmwareError(
+            "the XIAO is running the ultron_voice sketch, not batch_recorder — "
+            "flash devices/esp32/batch_recorder, then retry"
+        )
+    raise DeviceError("device did not accept BATCH (no READY)")
+
+
 def read_batch(
     stream,
     label: str,
@@ -115,10 +155,7 @@ def read_batch(
     (real serial or a test double).
     """
     expected = int(SAMPLE_RATE * seconds) * 2  # bytes
-    stream.write(f"BATCH {label} {count} {seconds:g}\n")
-    ready = stream.readline()
-    if ready != "READY":
-        raise DeviceError(f"device did not accept BATCH (got {ready!r})")
+    _handshake(stream, label, count, seconds)
 
     label_dir = Path(out) / "originals" / label
     label_dir.mkdir(parents=True, exist_ok=True)
@@ -152,29 +189,72 @@ def read_batch(
     return written
 
 
+def _confirm_flash(choice: Optional[bool]) -> bool:
+    """Decide whether to flash; None asks interactively."""
+    if choice is not None:
+        return choice
+    if not sys.stdin.isatty():
+        return False
+    import questionary
+
+    return bool(
+        questionary.confirm(
+            "The XIAO is running ultron_voice, not the recorder. "
+            "Flash batch_recorder now?",
+            default=True,
+        ).ask()
+    )
+
+
 def collect_device(
     label: str,
     count: int,
     seconds: float,
     port: Optional[str],
     out: Path,
+    *,
+    flash: Optional[bool] = None,
 ) -> int:
-    """Open the port, run the batch and close it; returns clips written."""
-    from ultron.esp32_console import open_console
+    """Open the port, run the batch and close it; returns clips written.
+
+    If the board is running the voice sketch, ``flash`` decides whether to
+    compile/upload ``batch_recorder`` and retry (None = ask interactively).
+    """
+    from .esp32_console import open_console
+    from .esp32_flash import FlashError, flash_batch_recorder
 
     chosen = port or detect_port()
-    try:
-        fd = open_console(chosen, DEFAULT_BAUD)
-    except OSError as exc:
-        raise DeviceError(f"cannot open {chosen}: {exc}") from exc
-    try:
-        stream = SerialStream(fd)
-        console.print(
-            f"Device batch [bold]{label}[/bold] ×{count} ({seconds:g}s each) on {chosen}"
-        )
-        written = read_batch(stream, label, count, seconds, out)
-    finally:
-        os.close(fd)
+    written = 0
+    last_error: Optional[WrongFirmwareError] = None
+    for attempt in range(2):
+        try:
+            fd = open_console(chosen, DEFAULT_BAUD)
+        except OSError as exc:
+            raise DeviceError(f"cannot open {chosen}: {exc}") from exc
+        try:
+            stream = SerialStream(fd)
+            if attempt == 0:
+                console.print(
+                    f"Device batch [bold]{label}[/bold] ×{count} "
+                    f"({seconds:g}s each) on {chosen}"
+                )
+            time.sleep(0.5)  # let USB-CDC / boot-ROM settle before the first write
+            written = read_batch(stream, label, count, seconds, out)
+            break
+        except WrongFirmwareError as exc:
+            last_error = exc
+        finally:
+            os.close(fd)  # release the port before arduino-cli uploads
+
+        if attempt == 1 or not _confirm_flash(flash) or last_error is None:
+            raise last_error
+        try:
+            flash_batch_recorder(chosen)
+        except FlashError as exc:
+            raise DeviceError(str(exc)) from exc
+        console.print("[green]flashed batch_recorder — retrying capture…[/green]")
+        time.sleep(1.5)
+
     console.print(f"[green]Collected {written} clip(s) for {label}.[/green]")
     return written
 

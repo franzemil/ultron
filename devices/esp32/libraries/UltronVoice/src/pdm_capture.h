@@ -20,7 +20,8 @@
  * the speaker side (T14) must take I2S1.
  *
  * Pins (XIAO ESP32S3 Sense expansion board, Seeed Studio): PDM data = GPIO41,
- * PDM clock = GPIO40 — the same pins the legacy PDM.h sketch used.
+ * PDM clock = GPIO42 (GPIO42 is also the MTMS pad; GPIO40 is camera SDA and
+ * must not be used for the mic).
  *
  * Header-only on purpose: arduino-cli only compiles `.c/.cpp` files that live
  * in the sketch folder (or its `src/` subfolder), so a shared implementation
@@ -46,7 +47,7 @@ namespace ultron {
 /* Default capture geometry — the ultron audio contract (16 kHz / 16-bit / mono). */
 struct PdmCaptureConfig {
   uint32_t sample_rate = 16000;
-  int8_t clk_pin = 40;   /* Sense PDM clock */
+  int8_t clk_pin = 42;   /* Sense PDM clock (GPIO40 is camera SDA) */
   int8_t data_pin = 41;  /* Sense PDM data  */
   i2s_port_t port = I2S_NUM_0;  /* mic owns I2S0; speaker (T14) owns I2S1 */
   /* Read timeout per chunk. PDM RX is a live stream: a timeout means the mic is

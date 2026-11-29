@@ -8,12 +8,12 @@ audio** — relays, lights and feedback are application code.
 - Example: `devices/esp32/ultron_voice/ultron_voice.ino`
 - Batch capture: `devices/esp32/batch_recorder/batch_recorder.ino`
 - Spec: `.ai/sdd/specs/007-simple-pipeline/`
-- Hardware: Seeed XIAO ESP32S3 Sense (PDM mic GPIO40 clk / GPIO41 data)
+- Hardware: Seeed XIAO ESP32S3 Sense (PDM mic GPIO42 clk / GPIO41 data)
 
 ## Pipeline
 
 ```text
-PDM mic (GPIO40 clk / GPIO41 data, I2S0)
+PDM mic (GPIO42 clk / GPIO41 data, I2S0)
   └─► 2 s int16 ring @ 16 kHz, 500 ms hop
        └─► DC-offset correction (numpy-equivalent)
             └─► shared C MFCC (100 frames × 13 coefficients)
@@ -59,6 +59,35 @@ arduino-cli upload \
 `ultron export` must have refreshed the library (`model_data.h`,
 `ultron_config.h`, vendored `mfcc.c/h`) before compiling, otherwise the sketch
 would embed stale artifacts.
+
+## Review the console
+
+```bash
+uv run ultron listen --seconds 120                 # DBG pred= + EVT lines
+uv run ultron listen --seconds 120 --evt-only      # only accepted events
+uv run ultron listen --seconds 120 --id la         # wake + la only
+uv run ultron listen --seconds 120 --log /tmp/wake.log
+```
+
+The port defaults to the first USB serial device; pass `--port` to pin it. A
+silent port exits non-zero (hung/absent board, not an empty room).
+
+## Device schedule and feedback
+
+The example sketch implements the offline interaction:
+
+```text
+idle → "hey ultron" → play "Escuchando" → 5 s command window
+     → command accepted → play "Ejecutado" → idle
+     → 5 s elapsed      → timeout        → idle
+```
+
+- Clips: `assets/escuchando.wav` (441 ms) / `assets/ejecutado.wav` (468 ms), embedded in
+  `devices/esp32/ultron_voice/clips.h`.
+- Amp: MAX98357A on I2S1 — BCLK D2/GPIO3, LRC D3/GPIO4, DIN D4/GPIO5, VIN 5 V.
+- The sketch plays the clip, then `voice.flushCapture()` + `voice.restartListeningWindow()` so
+  the device never hears itself and the 5 s window starts after playback.
+- `DBG play=<clip> state=start|end` lines confirm playback.
 
 ## Batch recorder
 
