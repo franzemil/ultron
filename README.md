@@ -25,8 +25,10 @@ remaining hardware steps.
 uv run ultron collect --label la --count 20                    # host mic batch
 uv run ultron collect --label lb --count 20 --source device    # XIAO over USB serial
 uv run ultron train                                            # 70% augmented mix by default
+uv run ultron train --profile logmel40                         # selectable feature/model profile
 uv run ultron train --no-augment                               # originals only
 uv run ultron train --augment-ratio 0.70                       # explicit mix
+uv run ultron benchmark                                        # accuracy/F1/ROC per profile
 uv run ultron export                                           # int8 TFLite → UltronVoice library
 uv run ultron listen --seconds 120                             # review wake/command on the XIAO
 
