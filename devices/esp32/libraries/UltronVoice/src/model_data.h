@@ -6,7 +6,7 @@
  *
  *     uv run ultron esp32 model
  *
- * model        : build/model_int8.tflite
+ * model        : build/benchmark/exp_logmel40/model_int8.tflite
  * model sha256 : 134bf54c55249ce25bd83e97da9c92ff87f6544c227903297942b77bc1a90ac2
  * model bytes  : 11840 (NFR-002 budget 102400)
  * placeholder  : 0

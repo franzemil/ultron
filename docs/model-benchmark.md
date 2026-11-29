@@ -3,6 +3,7 @@
 - 7 classes: `wake noise la lb lm gi gd`
 - seed 43, 70% augmented mix, 40 train clips/class
 - hold-out: 10 device clips/class (never trained/augmented)
+- on-device: 20 s silence per profile, 0 false wakes in every run
 - metrics: accuracy, per-class precision/recall/F1, macro/weighted F1, one-vs-rest ROC-AUC
 
 ## Validation
@@ -35,28 +36,30 @@
 | `mfcc_delta39` | 1.00 | 1.00 | 1.00 | 0.91 | 0.89 | 1.00 | 1.00 |
 | `conv3264` | 0.95 | 1.00 | 1.00 | 0.86 | 0.90 | 1.00 | 1.00 |
 
-### Resource fit (XIAO ESP32S3)
+## On-device resources (XIAO ESP32S3)
 
-| profile | flash | static RAM | int8 model | parity (originals) | arena used | infer | window |
-|---|---|---|---|---|---|---|---|
-| `mfcc13` | 639,013 B | 170,192 B | 10,544 B | 100.00% | 5,660 B | 9–10 ms | 262 ms |
-| `mfcc26` | 639,641 B | 176,704 B | 11,168 B | 99.64% | 7,308 B | 13 ms | 268 ms |
-| `logmel40` | 640,345 B | 183,696 B | 11,840 B | 100.00% | pending | pending | pending |
-| `mfcc_delta39` | 640,269 B | 183,200 B | 11,792 B | 100.00% | pending | pending | pending |
-| `conv3264` | 646,613 B | 170,192 B | 18,144 B | 93.19% (gate 90) | pending | pending | pending |
+| profile | flash | static RAM | int8 model | parity (originals) | arena used | infer | window | false wakes / 20 s | heap free |
+|---|---|---|---|---|---|---|---|---|---|
+| `mfcc13` | 639,013 B | 170,192 B | 10,544 B | 100.00% | 5,884 B | 10 ms | 263 ms | 0 | 148,052 B |
+| `mfcc26` | 639,641 B | 176,704 B | 11,168 B | 99.64% | 7,308 B | 13 ms | 268 ms | 0 | 141,540 B |
+| `logmel40` | 640,345 B | 183,696 B | 11,840 B | 100.00% | 10,092 B | 16 ms | 274 ms | 0 | 134,548 B |
+| `mfcc_delta39` | 640,273 B | 183,200 B | 11,792 B | 100.00% | 9,900 B | 16 ms | 274 ms | 0 | 135,044 B |
+| `conv3264` | 646,613 B | 170,192 B | 18,144 B | 93.19% (gate 90) | 10,060 B | 26 ms | 279 ms | 0 | 148,052 B |
 
-Budget: flash 3,342,336 B; static RAM 327,680 B; model ≤100 KB; arena ≤150 KB; window ≤400 ms.
+Budget: flash 3,342,336 B; static RAM 327,680 B; model ≤100 KB; arena ≤150 KB; window ≤400 ms. All profiles fit with ≥134 KB heap free.
 
 ## Findings
 
-- **logmel40 is the winner on quality**: 98.57% accuracy, gi/gd 1.00/1.00, la 0.90. It is the only profile with zero gi↔gd confusion.
-- **mfcc_delta39** is second: 97.14%, gi/gd perfect, but la 0.80.
-- **mfcc13 baseline** 95.71%: gi 0.90, la 0.80, and it confuses lm↔lb.
-- **mfcc26** is worse (91.43%): gi 0.60, gd 0.90 — more coefficients overfit this small set.
-- **conv3264** does not clear the parity gate (93.19% at a relaxed 90% gate) and is 18 KB; not recommended.
-- Resource-wise every feature profile fits easily: log-mel adds ~1.3 KB flash and ~13.5 KB static RAM vs mfcc13; free RAM remains ~144 KB. Runtime for logmel/delta/conv is pending a board reconnect.
+- **logmel40 wins on quality**: 98.57% accuracy, gi/gd 1.00/1.00, la 0.90. Only profile with zero gi↔gd confusion.
+- **mfcc_delta39** second: 97.14%, gi/gd perfect, la 0.80.
+- **mfcc13** baseline: 95.71%, gi 0.90, la 0.80.
+- **mfcc26** worse: 91.43%, gi 0.60 — overfits this dataset.
+- **conv3264** fails the 99% parity gate (93.19% even at a 90% gate) and costs 18 KB.
+- All profiles had **0 false wakes in 20 s** of room audio; logmel adds 6 ms infer and 11 ms window over mfcc13, still far inside 400 ms.
 
 ## Recommendation
 
-Ship **logmel40** (mean+max pooling): best accuracy, perfect gi/gd separation, 11.8 KB model, parity 100% on real originals. Keep `mfcc13` as a fallback and `mfcc_delta39` as the runner-up.
+Ship **logmel40** (mean+max pooling): 98.57% hold-out accuracy, perfect gi/gd, 11.8 KB model, 100% originals parity, 16 ms infer / 274 ms window on the XIAO.
 
+Profiles are selectable with `uv run ultron train --profile <name>`; `ultron export` writes the matching `ultron_profile.h`.
+Report generated from `build/benchmark/report.json` plus `/tmp/dev_<profile>.log` device captures.
