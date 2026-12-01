@@ -1,4 +1,4 @@
-# Construir Herbie a mano en App Inventor
+# Construir Derbie a mano en App Inventor
 
 Ruta sin `.aia`, sin importar nada raro. ~20 minutos de clics.
 
@@ -13,8 +13,8 @@ Después arrastra **BluetoothLE** desde el panel *Extension* a la pantalla.
 
 | Propiedad | Valor |
 |---|---|
-| AppName | `Herbie` |
-| Title | `Herbie` |
+| AppName | `Derbie` |
+| Title | `Derbie` |
 | Sizing | Responsive |
 | Theme | Classic |
 | ScreenOrientation | Landscape |
@@ -30,7 +30,7 @@ Todo con `Shape = rounded` en los botones. `Fill` = Width/Height *Fill parent*.
 ```
 Screen1
 ├ ArrHeader           HorizontalArrangement  W Fill  H 46  AlignVertical Center
-│  ├ LblMarca         Label    "Herbie"    18  bold  #E8ECF2
+│  ├ LblMarca         Label    "Derbie"    18  bold  #E8ECF2
 │  ├ LblEstado        Label    "Conectando…"  12  #8A93A5  W Fill
 │  ├ LblDotVerde      Label    "●"          16  #3DDC84  Visible = no
 │  ├ LblDotGris       Label    "●"          16  #3A4150  Visible = sí
@@ -67,7 +67,7 @@ Variable global: `conectado` (lógico, `false`).
 - SERVICIO = `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`
 - RX = `6E400002-B5A3-F393-E0A9-E50E24DCCA9E`
 - TX = `6E400003-B5A3-F393-E0A9-E50E24DCCA9E`
-- NOMBRE = `Herbie`
+- NOMBRE = `Derbie`
 
 | Evento | Qué hace |
 |---|---|
@@ -93,4 +93,4 @@ Variable global: `conectado` (lógico, `false`).
 
 ## 5. Lo que falta del lado del tablero
 
-La app se queda en `Reconectando…` hasta que el ESP32 anuncie el servicio NUS con el nombre `Herbie`, acepte escrituras en RX y notifique el id activo por TX.
+La app se queda en `Reconectando…` hasta que el ESP32 anuncie el servicio NUS con el nombre `Derbie`, acepte escrituras en RX y notifique el id activo por TX.

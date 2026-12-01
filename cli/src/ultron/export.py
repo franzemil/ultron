@@ -194,6 +194,6 @@ def export_command(
     model_bundle.select(profile.name)
     typer.secho(
         f"UltronVoice v{refreshed.version_after} ready (profile {profile.name}) — "
-        "compile devices/esp32/ultron_voice with arduino-cli",
+        "compile devices/esp32/ultron_manager with arduino-cli",
         fg=typer.colors.GREEN,
     )

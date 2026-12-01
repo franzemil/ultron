@@ -3,7 +3,7 @@
 The XIAO firmware embeds a flatbuffer and a generated config header, so the library
 (``devices/esp32/libraries/UltronVoice``) *is* the deployed model in source form. This
 module keeps it in step with ``model/`` and versions it, so a flashed board can say which
-library and which model it is running (``DBG boot fw=ultron_voice lib=0.1.1 …``).
+library and which model it is running (``DBG boot fw=ultron_manager lib=0.1.1 …``).
 
 Entry points:
 

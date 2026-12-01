@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate ``devices/esp32/ultron_voice/config.h`` from the model metadata.
+"""Generate ``devices/esp32/ultron_manager/config.h`` from the model metadata.
 
 Task: spec 003-can-act **T12** ("Thresholds + registry injected at build into a
 generated header"). Nothing about the operating point may be

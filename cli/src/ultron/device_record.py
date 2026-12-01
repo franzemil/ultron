@@ -41,7 +41,7 @@ class DeviceError(RuntimeError):
 
 
 class WrongFirmwareError(DeviceError):
-    """The XIAO is running ultron_voice, not batch_recorder."""
+    """The XIAO is running ultron_manager, not batch_recorder."""
 
 
 class SerialStream:
@@ -136,7 +136,7 @@ def _handshake(stream, label: str, count: int, seconds: float) -> None:
         time.sleep(0.2)
     if voice_lines >= 3:
         raise WrongFirmwareError(
-            "the XIAO is running the ultron_voice sketch, not batch_recorder — "
+            "the XIAO is running the ultron_manager sketch, not batch_recorder — "
             "flash devices/esp32/batch_recorder, then retry"
         )
     raise DeviceError("device did not accept BATCH (no READY)")
@@ -199,7 +199,7 @@ def _confirm_flash(choice: Optional[bool]) -> bool:
 
     return bool(
         questionary.confirm(
-            "The XIAO is running ultron_voice, not the recorder. "
+            "The XIAO is running ultron_manager, not the recorder. "
             "Flash batch_recorder now?",
             default=True,
         ).ask()

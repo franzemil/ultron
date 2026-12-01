@@ -3,7 +3,7 @@
 Per the PR checklist the firmware "must produce the same feature rows the host
 produces". This test proves that for the firmware's own C sources:
 
-* ``devices/esp32/ultron_voice/features_core.c`` (window DC-offset correction +
+* ``devices/esp32/ultron_manager/features_core.c`` (window DC-offset correction +
   the shared ``dsp/mfcc.c`` + int8 quantization) is compiled **on the host**,
   unchanged, and run over a deterministic 2 s window;
 * the same window goes through the host pipeline that ``ultron features`` uses:

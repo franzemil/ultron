@@ -1,4 +1,4 @@
-# Herbie — panel remoto por Bluetooth
+# Derbie — panel remoto por Bluetooth
 
 App Android para mandar los comandos del registro a la XIAO ESP32S3 cuando no
 quieres hablarle al coche. Es un **override manual**: la voz y el panel escriben
@@ -9,8 +9,8 @@ Lo que hay aquí:
 | Archivo | Qué es |
 |---|---|
 | `mockup.html` | El diseño, clickeable. Sirve de referencia y de banco de pruebas |
-| `herbie.aia` | El proyecto App Inventor, listo para importar (trae la extensión BLE dentro) |
-| `build_aia.py` | Genera `herbie.aia`. El `.aia` es un ZIP: esto lo hace reproducible y diffable |
+| `derbie.aia` | El proyecto App Inventor, listo para importar (trae la extensión BLE dentro) |
+| `build_aia.py` | Genera `derbie.aia`. El `.aia` es un ZIP: esto lo hace reproducible y diffable |
 
 > El `.aia` no se edita a mano. Se cambia `build_aia.py`, se regenera y se
 > reimporta. El proyecto dentro de App Inventor es la copia de trabajo, no la
@@ -19,7 +19,7 @@ Lo que hay aquí:
 ## Importar
 
 1. `ai2.appinventor.mit.edu` → *Projects → Import project (.aia)*.
-2. Elegir `herbie.aia`. La extensión **BluetoothLE 20240822** viene incluida: no
+2. Elegir `derbie.aia`. La extensión **BluetoothLE 20240822** viene incluida: no
    hay que instalar nada aparte.
 3. *Connect → AI2 Companion* y escanear el QR con el teléfono.
 4. Al abrir, la app pide permiso de **Dispositivos cercanos** (Android 12+).
@@ -30,7 +30,7 @@ Lo que hay aquí:
 ## Qué hace
 
 - **Auto-conexión** al abrir: busca el dispositivo que anuncia el servicio NUS
-  con el nombre `Herbie`. No hay pantalla de escaneo.
+  con el nombre `Derbie`. No hay pantalla de escaneo.
 - **Reintento cada 5 s** mientras no haya enlace (`Clock1.Timer`).
 - **Punto verde** siempre visible; pasa a gris al caer el enlace. El botón
   `CONECTAR` solo existe cuando no hay conexión.
@@ -53,13 +53,13 @@ sirva como herramienta de depuración.
   escritura).
 - Tablero → teléfono: `la\0`, `lb\0`, …, `off\0` (un id, terminado en nulo;
   la app tiene `NullTerminateStrings` activo).
-- Nombre anunciado: `Herbie`.
+- Nombre anunciado: `Derbie`.
 
 ## Lo que el firmware tiene que hacer
 
 La app ya está; el otro lado no. El sketch del tablero debe:
 
-1. Anunciar el nombre `Herbie` **y** el UUID de servicio NUS.
+1. Anunciar el nombre `Derbie` **y** el UUID de servicio NUS.
 2. Aceptar escrituras en RX y parsear el id.
 3. Aplicar la exclusividad por grupo: `la`/`lb`/`lm` se apagan entre sí,
    `lpb`/`lpa` también; `gi`, `gd` y `p` son independientes.

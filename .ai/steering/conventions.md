@@ -15,7 +15,7 @@ model/                    # "brain": PyTorch package — model.py, train.py, exp
 cli/                      # tooling: uv package — src/ultron/ Typer CLI
                           #   (dataset, augment, features, esp32, export, ei sync)
 devices/
-  esp32/                  # XIAO ESP32S3: ultron_voice/ sketch + libraries/UltronVoice/
+  esp32/                  # XIAO ESP32S3: ultron_manager/ + ultron_worker/ + libraries/UltronVoice/
 tests/                    # pytest, mirrors all components
 docs/                     # topic docs: model.md, retraining.md, bench.md, troubleshooting.md
 dataset/                  # gitignored — never commit audio

@@ -1,6 +1,6 @@
 """Guards for the firmware's generated config — spec 003-can-act T12.
 
-``devices/esp32/ultron_voice/config.h`` is generated from ``model/thresholds.json``
+``devices/esp32/ultron_manager/config.h`` is generated from ``model/thresholds.json``
 (spec 002 Q-006) + ``model/registry.json`` (spec 001 T3) by
 ``uv run ultron esp32 config`` and committed so a clean checkout compiles. These
 tests fail loudly if the committed header drifts from its sources — the operating
@@ -63,7 +63,7 @@ def test_thresholds_are_not_hardcoded_in_c_sources():
     for src in (REPO_ROOT / "devices/esp32/libraries/UltronVoice/src").glob("*.c"):
         body = src.read_text(encoding="utf-8")
         assert "0.8f" not in body, f"{src.name} hardcodes a threshold literal"
-    for src in (REPO_ROOT / "devices/esp32/ultron_voice").glob("*.ino"):
+    for src in (REPO_ROOT / "devices/esp32/ultron_manager").glob("*.ino"):
         body = src.read_text(encoding="utf-8")
         assert "0.8f" not in body, f"{src.name} hardcodes a threshold literal"
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build herbie.aia from source.
+"""Build derbie.aia from source.
 
 The .aia is a ZIP of App Inventor's own project format, so the app is
 generated here instead of being clicked together in the browser. That keeps
@@ -11,7 +11,7 @@ Formats were taken from real projects in mit-cml/appinventor-sources and from
 the official version constants (YaVersion.java, component descriptors), so the
 numbers below are the ones App Inventor 240 / BLE extension 20240822 expect.
 
-Output: apps/mobile/herbie.aia
+Output: apps/mobile/derbie.aia
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import urllib.request
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-OUT = HERE / "herbie.aia"
+OUT = HERE / "derbie.aia"
 AIX_URL = "https://iot.appinventor.mit.edu/assets/resources/edu.mit.appinventor.ble.aix"
 
 # --- versions ----------------------------------------------------------------
@@ -49,7 +49,7 @@ BLE_SCM_VERSION = "1"
 SERVICE = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"   # Nordic UART Service
 RX = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"        # phone -> board (write)
 TX = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"        # board -> phone (notify)
-DEVICE = "Herbie"
+DEVICE = "Derbie"
 
 # --- palette ------------------------------------------------------------------
 BG = "&HFF0F1116"
@@ -145,7 +145,7 @@ def varr(name):
 
 
 screen = Comp("Screen1", "Form", V_FORM, uuid=0,
-              AppName="Herbie", Title="Herbie", Sizing="Responsive",
+              AppName="Derbie", Title="Derbie", Sizing="Responsive",
               Theme="AppTheme", ScreenOrientation="landscape",
               ShowStatusBar="False", Scrollable="False", BackgroundColor=BG,
               # Hidden Screen properties: without these the AppTheme ActionBar
@@ -154,7 +154,7 @@ screen = Comp("Screen1", "Form", V_FORM, uuid=0,
 
 header = harr("ArrHeader", height=46)
 header.add(
-    label("LblMarca", "Herbie", 18, TEXT, bold=True),
+    label("LblMarca", "Derbie", 18, TEXT, bold=True),
     label("LblEstado", "Conectando…", 12, MUTED, width=-2),
     label("LblDotVerde", "●", 16, OK, visible="False"),
     label("LblDotGris", "●", 16, DOT_OFF, visible="True"),
@@ -415,15 +415,15 @@ BKY = (
 # Package
 # =============================================================================
 
-PROPS = f"""main=appinventor.ai_herbie.Herbie.Screen1
-name=Herbie
+PROPS = f"""main=appinventor.ai_derbie.Derbie.Screen1
+name=Derbie
 assets=../assets
 source=../src
 build=../build
 versioncode=1
 versionname=1.0
 useslocation=False
-aname=Herbie
+aname=Derbie
 sizing=Responsive
 showlistsasjson=True
 actionbar=False
@@ -454,7 +454,7 @@ def add_extension(z: zipfile.ZipFile, aix: pathlib.Path) -> None:
 def main() -> int:
     aix = fetch_aix()
     scm = "#|\n$JSON\n" + json.dumps(SCM_JSON, ensure_ascii=False, separators=(",", ":")) + "\n|#"
-    root = "src/appinventor/ai_herbie/Herbie"
+    root = "src/appinventor/ai_derbie/Derbie"
 
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("youngandroidproject/project.properties", PROPS)

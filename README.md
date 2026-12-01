@@ -47,7 +47,8 @@ model/                       PyTorch model + int8 export chain
 dsp/                         shared C MFCC (host and device use the same bytes)
 devices/esp32/
   libraries/UltronVoice/     the exported Arduino library (flatbuffer + config + MFCC)
-  ultron_voice/              minimal example sketch
+  ultron_manager/            XIAO: voice + BLE client, sends commands
+  ultron_worker/             SuperMini: relays + BLE slave, owns state
   batch_recorder/            device batch capture sketch
 dataset/                     recordings (gitignored)
 build/                       checkpoints and TFLite artifacts (gitignored)

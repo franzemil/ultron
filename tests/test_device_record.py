@@ -84,7 +84,7 @@ def test_boot_noise_before_ready_is_ignored(tmp_path: Path) -> None:
 def test_voice_firmware_is_named(tmp_path: Path) -> None:
     line = "DBG pred=noise conf=0.9 state=WAKE_LISTEN t_ms=1 infer_ms=9 win_ms=180"
     stream = FakeStream(lines=[line] * 6, payloads=[])
-    with pytest.raises(DeviceError, match="ultron_voice"):
+    with pytest.raises(DeviceError, match="ultron_manager"):
         read_batch(stream, "wake", 1, 0.5, tmp_path)
 
 

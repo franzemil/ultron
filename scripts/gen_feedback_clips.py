@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate ``devices/esp32/ultron_voice/clips.h`` from the committed feedback WAVs.
+"""Generate ``devices/esp32/ultron_manager/clips.h`` from the committed feedback WAVs.
 
 Task: spec 003-can-act **T14** ("audio feedback — Escuchando + comando"). FR-018 /
 FR-037 / D-006 / Q-012: both clips are pre-rendered, committed under ``assets/`` and
@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUT = REPO_ROOT / "devices/esp32/ultron_voice/clips.h"
+DEFAULT_OUT = REPO_ROOT / "devices/esp32/ultron_manager/clips.h"
 DEFAULT_ASSETS = REPO_ROOT / "assets"
 
 SAMPLE_RATE = 16000

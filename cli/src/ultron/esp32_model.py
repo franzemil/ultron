@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Embed a TFLite-Micro flatbuffer as ``devices/esp32/ultron_voice/model_data.h``.
+"""Embed a TFLite-Micro flatbuffer as ``devices/esp32/ultron_manager/model_data.h``.
 
 Task: spec 003-can-act **T12**. The firmware needs the model as a
 ``const unsigned char[]`` for `tflite::GetModel()`; the artifact itself
@@ -138,7 +138,7 @@ def render(
     w("/*")
     w(" * model_data.h — GENERATED FILE, DO NOT EDIT.")
     w(" *")
-    w(" * Embedded TFLite-Micro flatbuffer for devices/esp32/ultron_voice (T12).")
+    w(" * Embedded TFLite-Micro flatbuffer for devices/esp32/ultron_manager (T12).")
     w(" * Regenerate with:")
     w(" *")
     w(" *     uv run ultron esp32 model")

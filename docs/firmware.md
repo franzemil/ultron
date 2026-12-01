@@ -1,14 +1,22 @@
 # XIAO firmware — UltronVoice library (v1)
 
-Everything voice-related lives in the **UltronVoice** Arduino library; the
-example sketch only prints events. v1 drives **no outputs** and plays **no
-audio** — relays, lights and feedback are application code.
+Two boards, one library, one protocol.
 
-- Library: `devices/esp32/libraries/UltronVoice/`
-- Example: `devices/esp32/ultron_voice/ultron_voice.ino`
-- Batch capture: `devices/esp32/batch_recorder/batch_recorder.ino`
-- Spec: `.ai/sdd/specs/007-simple-pipeline/`
-- Hardware: Seeed XIAO ESP32S3 Sense (PDM mic GPIO42 clk / GPIO41 data)
+| Board | Sketch | Role |
+|---|---|---|
+| XIAO ESP32S3 Sense | `ultron_manager/` | hears the wake word + command, plays the clips, **sends the id over BLE** |
+| ESP32-S3 SuperMini | `ultron_worker/` | owns the command state, drives the 9 relay inputs, **notifies the phone** |
+
+The phone (App Inventor panel) is a second BLE central on the worker, so a voice
+command and a tap land in the same state. Both connections speak the Nordic
+UART Service and the ids in `model/registry.json`; nothing on the wire is
+board-specific.
+
+- Library: `devices/esp32/libraries/UltronVoice/` — voice stack only
+- Relays: `devices/esp32/ultron_worker/ultron_worker.ino` — one table, one file
+- Batch capture: `devices/esp32/batch_recorder/`
+- Hardware: XIAO ESP32S3 Sense (PDM mic GPIO42 clk / GPIO41 data), MAX98357A on
+  I2S1, SuperMini with a relay board
 
 ## Pipeline
 
@@ -48,13 +56,22 @@ The CLI does not flash. From the repo root:
 arduino-cli compile \
   --libraries devices/esp32/libraries \
   --fqbn esp32:esp32:XIAO_ESP32S3 \
-  devices/esp32/ultron_voice
+  devices/esp32/ultron_manager
 
 arduino-cli upload \
   --fqbn esp32:esp32:XIAO_ESP32S3 \
   --port /dev/cu.usbmodem2101 \
-  devices/esp32/ultron_voice
+  devices/esp32/ultron_manager
+
+# the relay board
+arduino-cli compile --libraries devices/esp32/libraries \
+  --fqbn esp32:esp32:XIAO_ESP32S3 devices/esp32/ultron_worker
+arduino-cli upload  --fqbn esp32:esp32:XIAO_ESP32S3 \
+  --port <supermini-port> devices/esp32/ultron_worker
 ```
+
+Both boards advertise/scan the BLE name **`Derbie`**; the worker is the only
+peripheral.
 
 `ultron export` must have refreshed the library (`model_data.h`,
 `ultron_config.h`, vendored `mfcc.c/h`) before compiling, otherwise the sketch
@@ -83,7 +100,7 @@ idle → "hey ultron" → play "Escuchando" → 5 s command window
 ```
 
 - Clips: `assets/escuchando.wav` (441 ms) / `assets/ejecutado.wav` (468 ms), embedded in
-  `devices/esp32/ultron_voice/clips.h`.
+  `devices/esp32/ultron_manager/clips.h`.
 - Amp: MAX98357A on I2S1 — BCLK D2/GPIO3, LRC D3/GPIO4, DIN D4/GPIO5, VIN 5 V.
 - The sketch plays the clip, then `voice.flushCapture()` + `voice.restartListeningWindow()` so
   the device never hears itself and the 5 s window starts after playback.
