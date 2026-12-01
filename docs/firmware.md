@@ -63,11 +63,11 @@ arduino-cli upload \
   --port /dev/cu.usbmodem2101 \
   devices/esp32/ultron_manager
 
-# the relay board
-arduino-cli compile --libraries devices/esp32/libraries \
-  --fqbn esp32:esp32:XIAO_ESP32S3 devices/esp32/ultron_worker
-arduino-cli upload  --fqbn esp32:esp32:XIAO_ESP32S3 \
-  --port <supermini-port> devices/esp32/ultron_worker
+# the relay board — ESP32-C3, console over USB (no library needed)
+arduino-cli compile --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc" \
+  devices/esp32/ultron_worker
+arduino-cli upload  --fqbn "esp32:esp32:esp32c3:CDCOnBoot=cdc" \
+  --port <worker-port> devices/esp32/ultron_worker
 ```
 
 Both boards advertise/scan the BLE name **`Derbie`**; the worker is the only
@@ -117,6 +117,50 @@ idle → "hey ultron" → play "Escuchando" → 5 s command window
 `ultron collect --source device`. It links no model and no WAV writer; the host
 owns framing and naming.
 
+## Mapa de relés (ESP32-C3)
+
+Cableado del `ultron_worker`. Los GPIO son marcadores: se editan en la tabla
+`RELAYS[]` del sketch y este diagrama tiene que seguirlos (`tests/test_worker_map.py`
+falla si se separan).
+
+En el ESP32-C3 quedan prohibidos GPIO 11 (VDD_SPI), 12-17 (flash) y 18/19 (USB).
+La tabla usa pines seguros y asume `USB CDC On Boot: Enabled`.
+
+```text
+        SuperMini ESP32-S3            placa de relés (9 canales)
+        ─────────────────────────────────────────────────────────
+         GPIO 4  ── r1 (D4)  ──►  LA    luz alta
+         GPIO 5  ── r3 (D5)  ──►  LB    luz baja
+         GPIO 8  ── r4 (D8)  ──►  LM    luz media   [LED de placa]
+         GPIO 9  ── r5 (D9)  ──►  GI    guiñador izq [BOOT]
+         GPIO 10 ── r6 (D10) ──►  GD    guiñador der
+         GPIO 20 ── r7 (D7)  ──►  LPB   limpia bajo
+         GPIO 21 ── r8 (D6)  ──►  LPA   limpia alto
+         r2  ── D4 repetido: sin asignar
+         —   ── sin relé    ──►  A / CC  (pulsos, sin canal libre)
+         GND     ── GND    común con la placa
+         5 V     ── VCC    bobinas; no desde el 3V3
+```
+
+Comportamiento por comando (`model/registry.json`):
+
+| id | GPIO | Grupo | Comportamiento |
+|---|---|---|---|
+| `la` | 4 | luces | enclavado, exclusivo del grupo |
+| `lb` | 5 | luces | enclavado, exclusivo del grupo |
+| `lm` | 8 | luces | enclavado, exclusivo del grupo |
+| `gi` | 9 | — | enclavado, se apaga solo a los 45 s |
+| `gd` | 10 | — | enclavado, se apaga solo a los 45 s |
+| `lpb` | 20 | motor | enclavado, exclusivo del grupo |
+| `lpa` | 21 | motor | enclavado, exclusivo del grupo |
+| `a` | — | — | pulso de 2 s, sin relé asignado |
+| `cc` | — | — | pulso de 0,5 s, sin relé asignado |
+| `p` / `cp` | — | — | sin relé propio: `cp` apaga `gi` + `gd` |
+
+Notas de cableado: `active_low` es por canal (casi todas las placas cierran con
+LOW); las bobinas van a 5 V con masa común; un relé enclavado mantiene la bobina
+energizada, así que nueve a la vez necesitan una fuente que aguante.
+
 ## Memory and timing budget
 
 - int8 model ≤ 100 KB, TFLM arena ≤ 150 KB.
@@ -129,5 +173,6 @@ are compiled on the host:
 
 ```bash
 uv run pytest tests/test_esp32_state_machine.py tests/test_esp32_features.py \
-              tests/test_esp32_config.py tests/test_dsp_parity.py
+              tests/test_esp32_config.py tests/test_dsp_parity.py \
+              tests/test_worker_map.py
 ```
