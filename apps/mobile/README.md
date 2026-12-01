@@ -35,8 +35,33 @@ Lo que hay aquí:
 - **Punto verde** siempre visible; pasa a gris al caer el enlace. El botón
   `CONECTAR` solo existe cuando no hay conexión.
 - **11 botones** del registro (`model/registry.json`) + `APAGAR`.
+- **Padding global** de 12/14 px (`mockup.html`), hecho con Labels espaciadores:
+  App Inventor no tiene propiedad de padding.
 - La cabecera muestra el comando activo según lo que **notifica el tablero**, no
   lo que la app supone.
+- **Botón LOG** pequeño en la cabecera: abre el registro de envíos, respuestas y
+  eventos de enlace.
+
+## Registro (LOG)
+
+El botón **LOG** cambia la parrilla por el registro (la cabecera se queda, así
+que el mismo botón pasa a `CERRAR`); `LIMPIAR` lo vacía. Cada línea lleva la
+hora `HH:mm:ss` y lo más nuevo va arriba:
+
+| Línea | Cuándo |
+|---|---|
+| `20:41:02  → la enviado` | botón pulsado **con** enlace: la escritura salió |
+| `20:41:05  → lb NO enviado (sin enlace)` | botón pulsado **sin** enlace: no se escribió nada |
+| `20:41:05  ← la (Luz alta)` | id notificado por el tablero |
+| `20:41:05  ← xx (desconocido)` | el tablero notificó algo fuera del registro |
+| `enlace establecido` / `enlace caído` / `conexión fallida` | eventos del enlace |
+| `app iniciada` | abrir la app |
+
+El registro vive en memoria: se borra al cerrar la app (no usa TinyDB) y
+descarta lo viejo pasados ~1200 caracteres para no crecer sin límite.
+
+Como los botones ahora consultan el estado del enlace, pulsar sin conexión ya no
+escribe en el vacío: la línea `NO enviado` es la prueba.
 
 ## Protocolo
 
@@ -85,6 +110,7 @@ primera vez y la embebe. Requiere red solo en ese paso.
   hay PIN. Para un coche es una decisión pendiente, no un olvido.
 - **Sin servicio en segundo plano**: la conexión vive mientras la app está
   abierta. Para este uso (tocar y que pase) alcanza.
+- **El registro no se guarda**: es para depurar en el momento, no un historial.
 - **Landscape fijo** (`sensorLandscape`), una sola pantalla.
 - **No probado en App Inventor**: el formato salió de proyectos reales del
   repo de MIT y de los descriptores oficiales, y se validó estructura, ids y

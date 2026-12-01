@@ -51,6 +51,10 @@ RX = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"        # phone -> board (write)
 TX = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"        # board -> phone (notify)
 DEVICE = "Derbie"
 
+# Oldest log lines fall off past this many characters: the panel shows the
+# newest first, so clipping the tail only drops history nobody is looking at.
+LOG_MAX = 1200
+
 # --- palette ------------------------------------------------------------------
 BG = "&HFF0F1116"
 SURFACE = "&HFF1A1E26"
@@ -106,15 +110,24 @@ class Comp:
         return d
 
 
-def label(name, text, size, color=MUTED, bold=False, width=None, visible=None):
+def label(name, text, size, color=MUTED, bold=False, width=None, height=None,
+          visible=None):
     p = {"Text": text, "FontSize": size, "TextColor": color}
     if bold:
         p["FontBold"] = "True"
     if width is not None:
         p["Width"] = width
+    if height is not None:
+        p["Height"] = height
     if visible is not None:
         p["Visible"] = visible
     return Comp(name, "Label", V_LABEL, **p)
+
+
+def spacer(name, width, height):
+    """An empty fixed-size Label: App Inventor has no padding/margin property."""
+    return Comp(name, "Label", V_LABEL, Text="", Width=width, Height=height,
+                BackgroundColor=BG)
 
 
 def button(name, text, size, height=None, width=None, bold=True,
@@ -160,6 +173,7 @@ header.add(
     label("LblDotGris", "●", 16, DOT_OFF, visible="True"),
     button("btnApagar", "APAGAR", 12, height=32, bg=SURFACE, fg=MUTED),
     button("btnConectar", "CONECTAR", 12, height=32, bg=TEXT, fg="&HFF0B1420"),
+    button("btnLog", "LOG", 10, height=28, bg=SURFACE, fg=MUTED),
 )
 
 rows = varr("ArrFilas")
@@ -183,7 +197,32 @@ for cid, cap, _ in COMMANDS[7:]:
     row3.add(button(f"btn{cid.upper()}", cap, 13, width=-2, height=-2))
 
 rows.add(row1, row2, row3)
-screen.add(header, rows)
+
+# Log panel. It replaces the grid while open: a Form stacks its children, so
+# there is no real overlay — hiding ArrFilas is what makes room. The header
+# (and therefore the LOG button) stays visible.
+arr_log = Comp("ArrLog", "VerticalArrangement", V_VARR, Width=-2, Height=-2,
+               BackgroundColor=BG, Visible="False")
+fila_log = harr("FilaLog", height=30)
+fila_log.add(
+    label("LblLogTitulo", "REGISTRO", 10, MUTED, width=-2),
+    button("btnLimpiar", "LIMPIAR", 10, height=28, bg=SURFACE, fg=MUTED),
+    button("btnCerrar", "CERRAR", 10, height=28, bg=SURFACE, fg=MUTED),
+)
+arr_log.add(fila_log, label("LblLog", "", 11, TEXT, width=-2, height=-2))
+
+# Global padding, matching mockup.html's .screen { padding: 12px 14px }. There
+# is no padding property in App Inventor, so the inset is spacer Labels around
+# one column that holds the header, the grid and the log.
+col = varr("ArrCol")
+col.add(header, spacer("SpacerHead", -2, 8), rows, arr_log)
+
+shell = harr("ArrShell", height=-2)
+shell.add(spacer("SpacerIzq", 14, -2), col, spacer("SpacerDer", 14, -2))
+
+root = varr("ArrRoot")
+root.add(spacer("SpacerTop", -2, 12), shell, spacer("SpacerBottom", -2, 12))
+screen.add(root)
 
 # Non-visible components
 # Extension components are stored with the simple class name and the version
@@ -247,6 +286,28 @@ def text_eq(a, b):
                  f'<value name="TEXT1">{a}</value><value name="TEXT2">{b}</value>')
 
 
+def join_(*parts):
+    adds = "".join(f'<value name="ADD{i}">{b}</value>' for i, b in enumerate(parts))
+    return block("text_join", f'<mutation {XMLNS} items="{len(parts)}"></mutation>{adds}')
+
+
+def text_length(b):
+    return block("text_length", f'<value name="VALUE">{b}</value>')
+
+
+def text_segment(b, start, length):
+    return block("text_segment",
+                 f'<value name="TEXT">{b}</value>'
+                 f'<value name="START">{start}</value>'
+                 f'<value name="LENGTH">{length}</value>')
+
+
+def gt(a, b):
+    return block("math_compare",
+                 f'<field name="OP">GT</field>'
+                 f'<value name="A">{a}</value><value name="B">{b}</value>')
+
+
 def not_(cond):
     return block("logic_negate", f'<value name="BOOL">{cond}</value>')
 
@@ -260,8 +321,8 @@ def set_prop(inst, ctype, prop, value):
                  f'<value name="VALUE">{value}</value>')
 
 
-def set_text(inst, value):
-    return set_prop(inst, "Label", "Text", value)
+def set_text(inst, value, ctype="Label"):
+    return set_prop(inst, ctype, "Text", value)
 
 
 def set_visible(inst, value, ctype="Label"):
@@ -338,6 +399,54 @@ def link_ui(connected: bool, status: str):
     )
 
 
+# --- log panel ---------------------------------------------------------------
+
+def now_text():
+    return call("Clock1", "Clock", "FormatDateTime",
+                call("Clock1", "Clock", "Now"), text_block("HH:mm:ss"))
+
+
+def log_linea(msg_block):
+    """Prepend a timestamped line to global registro and mirror it in the panel."""
+    return seq(
+        set_var("global registro",
+                join_(now_text(), text_block("  "), msg_block,
+                      text_block("\n"), get_var("global registro"))),
+        if_chain([(gt(text_length(get_var("global registro")), num_block(LOG_MAX)),
+                   set_var("global registro",
+                           text_segment(get_var("global registro"),
+                                        num_block(1), num_block(LOG_MAX))))]),
+        set_text("LblLog", get_var("global registro")),
+    )
+
+
+def send_cmd(cid: str):
+    """Write the command, but say so in the log instead of writing into the void."""
+    return if_chain(
+        [(get_var("global conectado"),
+          seq(write_cmd(cid), log_linea(text_block(f"→ {cid} enviado"))))],
+        else_do=log_linea(text_block(f"→ {cid} NO enviado (sin enlace)")),
+    )
+
+
+def open_log():
+    return seq(
+        set_var("global logAbierto", bool_block(True)),
+        set_visible("ArrFilas", bool_block(False), ctype="VerticalArrangement"),
+        set_visible("ArrLog", bool_block(True), ctype="VerticalArrangement"),
+        set_text("btnLog", text_block("CERRAR"), ctype="Button"),
+    )
+
+
+def close_log():
+    return seq(
+        set_var("global logAbierto", bool_block(False)),
+        set_visible("ArrFilas", bool_block(True), ctype="VerticalArrangement"),
+        set_visible("ArrLog", bool_block(False), ctype="VerticalArrangement"),
+        set_text("btnLog", text_block("LOG"), ctype="Button"),
+    )
+
+
 blocks = []
 
 # App start: show the disconnected UI and try the first connection.
@@ -347,6 +456,7 @@ blocks.append(handler("Screen1", "Form", "Initialize", seq(
     set_visible("LblDotGris", bool_block(True)),
     set_visible("btnConectar", bool_block(True), ctype="Button"),
     set_text("LblEstado", text_block("Conectando…")),
+    log_linea(text_block("app iniciada")),
     connect_call(),
 )))
 
@@ -360,15 +470,20 @@ blocks.append(handler("Clock1", "Clock", "Timer", if_chain([
 
 blocks.append(handler("BluetoothLE1", BLE_TYPE, "Connected", seq(
     link_ui(True, "Conectado"),
+    log_linea(text_block("enlace establecido")),
     call("BluetoothLE1", BLE_TYPE, "RegisterForStrings",
          text_block(SERVICE), text_block(TX), bool_block(False)),
 )))
 
-blocks.append(handler("BluetoothLE1", BLE_TYPE, "Disconnected",
-                      link_ui(False, "Sin conexión")))
+blocks.append(handler("BluetoothLE1", BLE_TYPE, "Disconnected", seq(
+    link_ui(False, "Sin conexión"),
+    log_linea(text_block("enlace caído")),
+)))
 
-blocks.append(handler("BluetoothLE1", BLE_TYPE, "ConnectionFailed",
-                      link_ui(False, "No se pudo conectar")))
+blocks.append(handler("BluetoothLE1", BLE_TYPE, "ConnectionFailed", seq(
+    link_ui(False, "No se pudo conectar"),
+    log_linea(text_block("conexión fallida")),
+)))
 
 blocks.append(handler("btnConectar", "Button", "Click", seq(
     set_text("LblEstado", text_block("Conectando…")),
@@ -377,10 +492,21 @@ blocks.append(handler("btnConectar", "Button", "Click", seq(
 
 # One handler per command button.
 for cid, _, _ in COMMANDS:
-    blocks.append(handler(f"btn{cid.upper()}", "Button", "Click", write_cmd(cid)))
+    blocks.append(handler(f"btn{cid.upper()}", "Button", "Click", send_cmd(cid)))
 
 # "Apagar" is a local action: the board has no such registry id.
-blocks.append(handler("btnApagar", "Button", "Click", write_cmd("off")))
+blocks.append(handler("btnApagar", "Button", "Click", send_cmd("off")))
+
+# Log panel controls.
+blocks.append(handler("btnLog", "Button", "Click", if_chain(
+    [(get_var("global logAbierto"), close_log())], else_do=open_log())))
+
+blocks.append(handler("btnCerrar", "Button", "Click", close_log()))
+
+blocks.append(handler("btnLimpiar", "Button", "Click", seq(
+    set_var("global registro", text_block("")),
+    set_text("LblLog", text_block("")),
+)))
 
 # The board pushes the active command; the header mirrors it.
 # A fresh select-item block per branch: Blockly requires unique block ids.
@@ -388,23 +514,40 @@ def received():
     return select_item(get_var("stringValues"), num_block(1))
 
 
-incoming_branches = [(text_eq(received(), text_block(cid)), set_text("LblEstado", text_block(nam)))
-                     for cid, _, nam in COMMANDS]
-incoming_branches.append((text_eq(received(), text_block("off")),
-                          set_text("LblEstado", text_block("Todo apagado"))))
+incoming_branches = [(text_eq(received(), text_block(cid)), seq(
+    set_text("LblEstado", text_block(nam)),
+    log_linea(join_(text_block("← "), text_block(cid), text_block(f" ({nam})"))),
+)) for cid, _, nam in COMMANDS]
+incoming_branches.append((text_eq(received(), text_block("off")), seq(
+    set_text("LblEstado", text_block("Todo apagado")),
+    log_linea(text_block("← off (todo apagado)")),
+)))
 
 blocks.append(handler("BluetoothLE1", BLE_TYPE, "StringsReceived",
-                      if_chain(incoming_branches,
-                               else_do=set_text("LblEstado", received()))))
+                      if_chain(incoming_branches, else_do=seq(
+                          set_text("LblEstado", received()),
+                          log_linea(join_(text_block("← "), received(),
+                                          text_block(" (desconocido)"))),
+                      ))))
 
 decl = block("global_declaration",
              '<field name="NAME">conectado</field>'
              f'<value name="VALUE">{bool_block(False)}</value>',
              x=0, y=0)
 
+decl_registro = block("global_declaration",
+                      '<field name="NAME">registro</field>'
+                      f'<value name="VALUE">{text_block("")}</value>',
+                      x=0, y=120)
+
+decl_log = block("global_declaration",
+                 '<field name="NAME">logAbierto</field>'
+                 f'<value name="VALUE">{bool_block(False)}</value>',
+                 x=0, y=240)
+
 BKY = (
     '<xml xmlns="https://developers.google.com/blockly/xml">'
-    + decl
+    + decl + decl_registro + decl_log
     + "".join(blocks)
     + f'<yacodeblocks {XMLNS} ya-version="{YA_VERSION}" '
       f'language-version="{BLOCKS_LANGUAGE_VERSION}"></yacodeblocks>'
@@ -451,10 +594,64 @@ def add_extension(z: zipfile.ZipFile, aix: pathlib.Path) -> None:
             z.writestr("assets/external_comps/" + item, ext.read(item))
 
 
+def components(node: dict):
+    """Walk the Screen1 JSON tree, including non-visible components."""
+    yield node
+    for child in node.get("$Components", []):
+        yield from components(child)
+
+
+def validate(scm: dict, bky: str) -> None:
+    """Catch what App Inventor would only show as a red or missing block.
+
+    The project cannot be imported from here, so the cheap invariants are
+    checked at build time instead: unique ids, existing components, matching
+    component types.
+    """
+    import xml.etree.ElementTree as ET
+
+    tree = ET.fromstring(bky)
+
+    def local(el):
+        return el.tag.rsplit("}", 1)[-1]
+
+    blocks_el = [el for el in tree.iter() if local(el) == "block"]
+    ids = [b.get("id") for b in blocks_el]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise SystemExit(f"ids de bloque repetidos: {dupes[:5]}")
+
+    nodes = list(components(scm["Properties"]))
+    comps = {n["$Name"]: n["$Type"] for n in nodes}
+    uuids = [n["Uuid"] for n in nodes]
+    dupes = sorted({u for u in uuids if uuids.count(u) > 1})
+    if dupes:
+        raise SystemExit(f"Uuid repetidos: {dupes}")
+
+    bad = []
+    for mut in (el for el in tree.iter() if local(el) == "mutation"):
+        inst, ctype = mut.get("instance_name"), mut.get("component_type")
+        if not inst:
+            continue                       # mutators of text_join/lists_*
+        if inst not in comps:
+            bad.append(f"{inst} no existe")
+        elif comps[inst] != ctype:
+            bad.append(f"{inst} es {comps[inst]}, el bloque dice {ctype}")
+    for field in (el for el in tree.iter() if local(el) == "field"):
+        if field.get("name") == "COMPONENT_SELECTOR":
+            if field.text not in comps:
+                bad.append(f"{field.text} no existe")
+    if bad:
+        raise SystemExit("bloques inválidos: " + "; ".join(sorted(set(bad))))
+
+    print(f"check: {len(ids)} bloques, {len(comps)} componentes, ids únicos")
+
+
 def main() -> int:
     aix = fetch_aix()
     scm = "#|\n$JSON\n" + json.dumps(SCM_JSON, ensure_ascii=False, separators=(",", ":")) + "\n|#"
     root = "src/appinventor/ai_derbie/Derbie"
+    validate(SCM_JSON, BKY)
 
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("youngandroidproject/project.properties", PROPS)

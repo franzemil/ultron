@@ -192,6 +192,35 @@
   .card.sending { opacity: 0.7; }
   .card[disabled] { opacity: 0.32; cursor: default; }
 
+  /* ---------- log panel ---------- */
+  .logview {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .rows[hidden], .logview[hidden] { display: none; }
+
+  .logview-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    flex: 0 0 30px;
+  }
+  .logview-head span {
+    flex: 1;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .logbody { flex: 1; min-height: 0; overflow-y: auto; }
+
   /* ---------- toast ---------- */
   .toast {
     position: absolute;
@@ -338,6 +367,7 @@
         <div class="conn-dot" id="dot" data-ai2="Label">&#9679;</div>
         <button class="hbtn ghost" id="offBtn" data-ai2="Button · Apagar todo">Apagar</button>
         <button class="hbtn" id="linkBtn" data-ai2="Button · Visible = sin enlace">Conectar</button>
+        <button class="hbtn ghost" id="logBtn" data-ai2="Button · LOG">Log</button>
       </div>
 
       <div class="conn-text" id="connText" hidden></div>
@@ -367,6 +397,15 @@
           <button class="card" data-cmd="cc" data-pulse="700" data-ai2="Button">Cierre</button>
         </div>
 
+      </div>
+
+      <div class="logview" id="logView" data-ai2="VerticalArrangement · Visible = no" hidden>
+        <div class="logview-head" data-ai2="HorizontalArrangement · 30">
+          <span>Registro</span>
+          <button class="hbtn ghost" id="logClear" data-ai2="Button · Limpiar">Limpiar</button>
+          <button class="hbtn ghost" id="logClose" data-ai2="Button · Cerrar">Cerrar</button>
+        </div>
+        <div class="log logbody" id="logViewBody"></div>
       </div>
     </div>
 
@@ -415,10 +454,13 @@
         <tr><td>conn-dot</td><td>Label · “●” · TextColor</td></tr>
         <tr><td>offBtn</td><td>Button · 34 · sin fondo</td></tr>
         <tr><td>linkBtn</td><td>Button · Visible = sin enlace</td></tr>
+        <tr><td>logBtn</td><td>Button · LOG · alterna ArrLog</td></tr>
         <tr><td>rows</td><td>VerticalArrangement · fill</td></tr>
         <tr><td>row</td><td>HorizontalArrangement</td></tr>
         <tr><td>sec</td><td>Label · Width 84</td></tr>
         <tr><td>card</td><td>Button · WidthPercent · Shape rounded</td></tr>
+        <tr><td>logview</td><td>VerticalArrangement · Visible = no · ocupa el lugar de rows</td></tr>
+        <tr><td>padding</td><td>Labels espaciadores 12/14 (AI2 no tiene padding)</td></tr>
         <tr><td>toast</td><td>Notifier</td></tr>
         <tr><td>—</td><td>BluetoothLE · TinyDB · Clock</td></tr>
       </table>
@@ -495,8 +537,9 @@
 
   function addLog(text) {
     logLines.unshift('<b>' + stamp() + '</b>  ' + text);
-    logLines = logLines.slice(0, 5);
-    $('#log').innerHTML = logLines.join('<br>');
+    logLines = logLines.slice(0, 40);
+    $('#log').innerHTML = logLines.slice(0, 5).join('<br>');
+    $('#logViewBody').innerHTML = logLines.join('<br>');
   }
 
   function toast(msg) {
@@ -655,6 +698,25 @@
   $('#linkBtn').addEventListener('click', function () {
     if (link === 'connecting') { disconnect('disconnected'); startRetry(); return; }
     connect();
+  });
+
+  // Log panel replaces the grid, like ArrLog does in the App Inventor layout.
+  function setLogView(open) {
+    $('#logView').hidden = !open;
+    $('.rows').hidden = open;
+    $('#logBtn').textContent = open ? 'Cerrar' : 'Log';
+  }
+
+  $('#logBtn').addEventListener('click', function () {
+    setLogView($('#logView').hidden);
+  });
+
+  $('#logClose').addEventListener('click', function () { setLogView(false); });
+
+  $('#logClear').addEventListener('click', function () {
+    logLines = [];
+    $('#log').innerHTML = '';
+    $('#logViewBody').innerHTML = '';
   });
 
   $$('.card[data-cmd]').forEach(function (c) {

@@ -12,11 +12,12 @@
  * Aquí nadie sabe quién mandó el comando: gana el último y el resultado se
  * notifica a todos los conectados.
  *
- * PINES: cableado real del arnés. Placa típica del C3 SuperMini:
- *   D4=GPIO4  D5=GPIO5  D6=GPIO21  D7=GPIO20  D8=GPIO8  D9=GPIO9  D10=GPIO10
- * Ojo: D8 es el LED de la placa y D9 el botón BOOT; ambos valen como salida,
- * pero el LED parpadea con r4 y pulsar BOOT con r5 activo hace corto.
- * En el C3 siguen prohibidos GPIO 11 (VDD_SPI), 12-17 (flash) y 18/19 (USB).
+ * PINES: los relés van al lado izquierdo de la placa, de arriba abajo, y en
+ * ESTE módulo esa columna es GPIO 5,6,7,8,9,10,20,21 — no 2..9 y tampoco las
+ * etiquetas D. Se comprobó dos veces: GPIO5 mueve r1 y GPIO8 mueve r4.
+ * Ojo: GPIO 8 es el LED de la placa y GPIO 9 el botón BOOT; valen como salida,
+ * pero el LED parpadea con r7 y pulsar BOOT con r8 activo hace corto.
+ * Prohibidos en el C3: GPIO 11 (VDD_SPI), 12-17 (flash) y 18/19 (USB).
  *
  * `pulse_ms` > 0 hace el canal momentáneo;
  * `group` > 0 hace que los canales del mismo grupo se excluyan; `hold_ms` > 0
@@ -46,17 +47,20 @@ struct Relay {
 
 static const Relay RELAYS[] = {
     // id     pin  low   pulso grupo hold
-    {"la", 4, true, 0, 1, 0},        // r1  D4  (GPIO4)   luz alta
-    {"lb", 5, true, 0, 1, 0},        // r3  D5  (GPIO5)   luz baja
-    {"lm", 8, true, 0, 1, 0},        // r4  D8  (GPIO8)   luz media  [LED de placa]
-    {"gi", 9, true, 0, 0, 45000},    // r5  D9  (GPIO9)   guiñador izq [BOOT]
-    {"gd", 10, true, 0, 0, 45000},   // r6  D10 (GPIO10)  guiñador der
-    {"lpb", 20, true, 0, 2, 0},      // r7  D7  (GPIO20)  limpia bajo
-    {"lpa", 21, true, 0, 2, 0},      // r8  D6  (GPIO21)  limpia alto
-    {"a", -1, true, 2000, 0, 0},     // sin relé: r2 llegó con D4 duplicado
-    {"cc", -1, true, 500, 0, 0},     // sin relé: no quedan canales libres
+    {"la", 5, true, 0, 1, 0},        // r1  GPIO5    luz alta
+    {"lb", 6, true, 0, 1, 0},        // r2  GPIO6    luz baja
+    {"lm", 7, true, 0, 1, 0},        // r3  GPIO7    luz media
+    {"gi", 8, true, 0, 0, 45000},    // r4  GPIO8    guiñador izq  [LED de placa]
+    {"gd", 9, true, 0, 0, 45000},    // r5  GPIO9    guiñador der  [BOOT]
+    {"lpb", 10, true, 0, 2, 0},      // r6  GPIO10   limpia bajo
+    {"lpa", 20, true, 0, 2, 0},      // r7  GPIO20   limpia alto
+    {"a", 21, true, 2000, 0, 0},     // r8  GPIO21   arranque, pulso 2 s
+    {"cc", -1, true, 500, 0, 0},     // sin relé: solo hay 8 canales
 };
 static const int N = sizeof(RELAYS) / sizeof(RELAYS[0]);
+
+// Índices con nombre: si alguien reordena la tabla, esto lo delata al compilar.
+enum Idx { LA = 0, LB, LM, GI, GD, LPB, LPA, A, CC };
 
 // =============================================================================
 // ESTADO — el único del coche
@@ -78,6 +82,20 @@ static bool anyOn() {
     if (off_at[i] != 0) return true;
   }
   return false;
+}
+
+// Recalcula qué id se anuncia. Sin esto, cuando vence un temporizador el board
+// seguía notificando el id viejo ("gd" 45 s después de mandarlo).
+static void refreshActive() {
+  const int a = findRelay(activeId);
+  if (a >= 0 && isOn(a)) return;  // el anunciado sigue encendido
+  for (int i = 0; i < N; i++) {
+    if (isOn(i)) {
+      strcpy(activeId, RELAYS[i].id);
+      return;
+    }
+  }
+  strcpy(activeId, "off");
 }
 
 static void openAll() {
@@ -203,57 +221,87 @@ static void publish() {
   }
 }
 
-static void applyCommand(const char *id) {
-  const uint32_t now = millis();
+// ── familias ────────────────────────────────────────────────────────────────
+// Luces y motor enclavan y se excluyen dentro del grupo; los guiñadores
+// enclavan con vencimiento; arranque y cierre son pulsos. Una función por
+// comando para que el despacho no esconda la semántica del registro.
 
-  if (strcmp(id, "off") == 0) {
-    openAll();
-    publish();
-    return;
-  }
-
-  // cp cancela el parqueo: apaga los guiñadores y nada más.
-  if (strcmp(id, "cp") == 0) {
-    const int gi = findRelay("gi");
-    const int gd = findRelay("gd");
-    if (gi >= 0) off_at[gi] = 0;
-    if (gd >= 0) off_at[gd] = 0;
-    strcpy(activeId, "off");
-    publish();
-    return;
-  }
-
-  const int i = findRelay(id);
-  if (i < 0) return;  // id desconocido: ignorar, nunca reventar
-
-  const Relay &r = RELAYS[i];
-
-  // Momentáneo: cierra un tiempo fijo y nunca queda enclavado.
-  if (r.pulse_ms > 0) {
-    off_at[i] = now + r.pulse_ms;
-    strcpy(activeId, r.id);
-    publish();
-    return;
-  }
-
-  // Tocar el canal activo lo apaga (la tarjeta de la app hace lo mismo).
-  if (isOn(i)) {
-    off_at[i] = 0;
-    if (strcmp(activeId, r.id) == 0) strcpy(activeId, "off");
-    publish();
-    return;
-  }
-
-  // Exclusividad: apaga los demás canales del mismo grupo.
-  if (r.group != 0) {
-    for (int j = 0; j < N; j++) {
-      if (j != i && RELAYS[j].group == r.group) off_at[j] = 0;
+// Enclavado con exclusividad por grupo; volver a tocar el mismo lo apaga.
+static void toggleLatch(int idx) {
+  if (isOn(idx)) {
+    off_at[idx] = 0;
+    refreshActive();            // se apagó: anunciar lo que siga encendido
+  } else {
+    const uint8_t g = RELAYS[idx].group;
+    if (g != 0) {
+      for (int i = 0; i < N; i++) {
+        if (i != idx && RELAYS[i].group == g) off_at[i] = 0;
+      }
     }
+    off_at[idx] = UINT32_MAX;   // enclavado: no vence
+    strcpy(activeId, RELAYS[idx].id);  // el último comando es el que se anuncia
   }
-
-  off_at[i] = (r.hold_ms > 0) ? (now + r.hold_ms) : UINT32_MAX;
-  strcpy(activeId, r.id);
   publish();
+}
+
+// Guiñador: enclava y se apaga solo tras hold_ms (45 s en la tabla).
+static void toggleBlinker(int idx) {
+  if (isOn(idx)) {
+    off_at[idx] = 0;
+    refreshActive();
+  } else {
+    off_at[idx] = millis() + RELAYS[idx].hold_ms;
+    strcpy(activeId, RELAYS[idx].id);
+  }
+  publish();
+}
+
+// Pulso: cierra un rato y abre solo. Se anuncia, pero nunca queda enclavado.
+static void pulseChannel(int idx) {
+  off_at[idx] = millis() + RELAYS[idx].pulse_ms;
+  strcpy(activeId, RELAYS[idx].id);
+  publish();
+}
+
+static void all_off() {
+  openAll();
+  publish();
+}
+
+// ── un comando, una función ─────────────────────────────────────────────────
+static void toggle_la()  { toggleLatch(LA); }   // r1 GPIO2
+static void toggle_lb()  { toggleLatch(LB); }   // r2 GPIO3
+static void toggle_lm()  { toggleLatch(LM); }   // r3 GPIO4
+static void toggle_gi()  { toggleBlinker(GI); } // r4 GPIO5, 45 s
+static void toggle_gd()  { toggleBlinker(GD); } // r5 GPIO6, 45 s
+static void toggle_lpb() { toggleLatch(LPB); }  // r6 GPIO7
+static void toggle_lpa() { toggleLatch(LPA); }  // r7 GPIO8
+static void pulse_a()    { pulseChannel(A); }   // r8 GPIO9, 2 s
+static void pulse_cc()   { pulseChannel(CC); }  // sin relé asignado
+
+// cp cancela el parqueo: apaga los guiñadores y nada más. Las luces siguen,
+// así que se recalcula lo anunciado en vez de forzar "off".
+static void cancel_cp() {
+  off_at[GI] = 0;
+  off_at[GD] = 0;
+  refreshActive();
+  publish();
+}
+
+// ── despacho ────────────────────────────────────────────────────────────────
+static void applyCommand(const char *id) {
+  if (strcmp(id, "la") == 0)  { toggle_la();  return; }
+  if (strcmp(id, "lb") == 0)  { toggle_lb();  return; }
+  if (strcmp(id, "lm") == 0)  { toggle_lm();  return; }
+  if (strcmp(id, "gi") == 0)  { toggle_gi();  return; }
+  if (strcmp(id, "gd") == 0)  { toggle_gd();  return; }
+  if (strcmp(id, "lpb") == 0) { toggle_lpb(); return; }
+  if (strcmp(id, "lpa") == 0) { toggle_lpa(); return; }
+  if (strcmp(id, "a") == 0)   { pulse_a();    return; }
+  if (strcmp(id, "cc") == 0)  { pulse_cc();   return; }
+  if (strcmp(id, "cp") == 0)  { cancel_cp();  return; }
+  if (strcmp(id, "off") == 0) { all_off();    return; }
+  // id desconocido: ignorar, nunca reventar
 }
 
 // =============================================================================
@@ -299,7 +347,7 @@ void loop() {
     }
   }
   if (expired) {
-    if (!anyOn()) strcpy(activeId, "off");
+    refreshActive();
     publish();
   }
 

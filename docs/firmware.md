@@ -129,15 +129,15 @@ La tabla usa pines seguros y asume `USB CDC On Boot: Enabled`.
 ```text
         SuperMini ESP32-S3            placa de relés (9 canales)
         ─────────────────────────────────────────────────────────
-         GPIO 4  ── r1 (D4)  ──►  LA    luz alta
-         GPIO 5  ── r3 (D5)  ──►  LB    luz baja
-         GPIO 8  ── r4 (D8)  ──►  LM    luz media   [LED de placa]
-         GPIO 9  ── r5 (D9)  ──►  GI    guiñador izq [BOOT]
-         GPIO 10 ── r6 (D10) ──►  GD    guiñador der
-         GPIO 20 ── r7 (D7)  ──►  LPB   limpia bajo
-         GPIO 21 ── r8 (D6)  ──►  LPA   limpia alto
-         r2  ── D4 repetido: sin asignar
-         —   ── sin relé    ──►  A / CC  (pulsos, sin canal libre)
+         GPIO 5  ── r1  ──►  LA    luz alta
+         GPIO 6  ── r2  ──►  LB    luz baja
+         GPIO 7  ── r3  ──►  LM    luz media
+         GPIO 8  ── r4  ──►  GI    guiñador izq   [LED de placa]
+         GPIO 9  ── r5  ──►  GD    guiñador der   [BOOT]
+         GPIO 10 ── r6  ──►  LPB   limpia bajo
+         GPIO 20 ── r7  ──►  LPA   limpia alto
+         GPIO 21 ── r8  ──►  A     arranque 2 s
+         —      ── sin relé ──►  CC  (solo hay 8 canales)
          GND     ── GND    común con la placa
          5 V     ── VCC    bobinas; no desde el 3V3
 ```
@@ -146,14 +146,14 @@ Comportamiento por comando (`model/registry.json`):
 
 | id | GPIO | Grupo | Comportamiento |
 |---|---|---|---|
-| `la` | 4 | luces | enclavado, exclusivo del grupo |
-| `lb` | 5 | luces | enclavado, exclusivo del grupo |
-| `lm` | 8 | luces | enclavado, exclusivo del grupo |
-| `gi` | 9 | — | enclavado, se apaga solo a los 45 s |
-| `gd` | 10 | — | enclavado, se apaga solo a los 45 s |
-| `lpb` | 20 | motor | enclavado, exclusivo del grupo |
-| `lpa` | 21 | motor | enclavado, exclusivo del grupo |
-| `a` | — | — | pulso de 2 s, sin relé asignado |
+| `la` | 5 | luces | enclavado, exclusivo del grupo |
+| `lb` | 6 | luces | enclavado, exclusivo del grupo |
+| `lm` | 7 | luces | enclavado, exclusivo del grupo |
+| `gi` | 8 | — | enclavado, se apaga solo a los 45 s |
+| `gd` | 9 | — | enclavado, se apaga solo a los 45 s |
+| `lpb` | 10 | motor | enclavado, exclusivo del grupo |
+| `lpa` | 20 | motor | enclavado, exclusivo del grupo |
+| `a` | 21 | — | pulso de 2 s, nunca queda |
 | `cc` | — | — | pulso de 0,5 s, sin relé asignado |
 | `p` / `cp` | — | — | sin relé propio: `cp` apaga `gi` + `gd` |
 
