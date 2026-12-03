@@ -44,6 +44,7 @@ Screen1
   │ │ │ ├ btnApagar    Button   "APAGAR"     12  H 32  bg #1A1E26  fg #8A93A5
   │ │ │ ├ btnConectar  Button   "CONECTAR"   12  H 32  bg #E8ECF2  fg #0B1420
   │ │ │ └ btnLog       Button   "LOG"        10  H 28  bg #1A1E26  fg #8A93A5
+  │ │ ├ LblAviso      Label    ""            10  #FF6B6B  W Fill  Visible = no
   │ │ ├ SpacerHead     Label ""  W Fill  H 8
   │ │ ├ ArrFilas        VerticalArrangement  W Fill  H Fill
   │ │ │ ├ Fila1        HorizontalArrangement  W Fill  H Fill
@@ -73,13 +74,19 @@ Screen1
   └ SpacerBottom       Label ""  W Fill  H 12
 
 BluetoothLE1 (no visible): NoLocationNeeded ✔  AutoReconnect ✔  NullTerminateStrings ✔
-Clock1       (no visible): TimerInterval 5000   TimerEnabled ✔
+                           ConnectionTimeout 8 (segundos)
+Clock1       (no visible): TimerInterval 5000   TimerEnabled ✔  ← watchdog
+Clock2       (no visible): TimerInterval 1000   TimerEnabled ✔  ← solo el diálogo
+Notifier1    (no visible): solo para los diálogos (error y Bluetooth)
+ActivityStarter1 (no visible): Action = android.settings.BLUETOOTH_SETTINGS
 ```
 
 ## 4. Bloques
 
 Variables globales: `conectado` (lógico, `false`), `registro` (texto, `""`),
-`logAbierto` (lógico, `false`).
+`logAbierto` (lógico, `false`), `buscando` (lógico, `false`), `espera`
+(número, `0`), `avisar` (lógico, `false`), `avisoTitulo` (texto, `""`),
+`avisoTexto` (texto, `""`).
 
 **Constantes**
 - SERVICIO = `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`
@@ -89,12 +96,17 @@ Variables globales: `conectado` (lógico, `false`), `registro` (texto, `""`),
 
 | Evento | Qué hace |
 |---|---|
-| `Screen1.Initialize` | `conectado=false`; verde oculto, gris visible, `btnConectar` visible, `LblEstado="Conectando…"`; log `app iniciada`; llamar `BluetoothLE1.ConnectToDeviceWithServiceAndName(SERVICIO, NOMBRE)` |
-| `Clock1.Timer` | si **no** `conectado`: `LblEstado="Reconectando…"` y llamar `ConnectToDeviceWithServiceAndName` |
-| `BluetoothLE1.Connected` | `conectado=true`; verde visible, gris oculto, `btnConectar` oculto, `LblEstado="Conectado"`; log `enlace establecido`; llamar `RegisterForStrings(SERVICIO, TX, false)` |
-| `BluetoothLE1.Disconnected` | `conectado=false`; gris visible, verde oculto, `btnConectar` visible, `LblEstado="Sin conexión"`; log `enlace caído` |
-| `BluetoothLE1.ConnectionFailed` | igual, con `LblEstado="No se pudo conectar"`; log `conexión fallida` |
-| `btnConectar.Click` | `LblEstado="Conectando…"` + `ConnectToDeviceWithServiceAndName` |
+| `Screen1.Initialize` | `LblMarca="Derbie v1.4"`; `conectado=false`; **deshabilita los 12 botones de comando**; verde oculto, gris visible, `btnConectar` visible; log `app iniciada v1.4`; abrir ventana (`buscando=true`, `espera=0`, `LblEstado="Conectando…"`) + `ConnectToDeviceWithServiceAndName` |
+| `Clock1.Timer` | si **no** `conectado` **y** `buscando`: `espera+1`; si `espera < 4` → `LblEstado="Conectando… (n/4)"` + `ConnectToDeviceWithServiceAndName`; si `espera >= 4` → cerrar ventana (`buscando=false`), `LblEstado="Sin respuesta"`, `btnConectar.Text="RECONECTAR"`, `LblAviso` visible con el motivo, log `tiempo agotado (20 s)` y **encolar aviso** (`avisar=true`, `avisoTitulo`, `avisoTexto`) |
+| `Clock2.Timer` | si `avisar`: `avisar=false` y `Notifier1.ShowMessageDialog(avisoTexto, avisoTitulo, "ACEPTAR")`. Va aparte para que un bloque rojo de Notifier no tumbe el watchdog |
+| `BluetoothLE1.Connected` | `buscando=false`, `espera=0`, `LblAviso` oculto; verde visible, gris oculto, `btnConectar` oculto (`CONECTAR`), `LblEstado="Conectado"`; log `enlace establecido`; llamar `RegisterForStrings(SERVICIO, TX, false)` |
+| `BluetoothLE1.Disconnected` | gris visible, `LblEstado="Reconectando…"`; log `enlace caído`; reabrir ventana **sin** conectar (`buscando=true`, `espera=0`), el Timer reintenta en 5 s |
+| `BluetoothLE1.ConnectionFailed` | `buscando=false`, `espera=0`; `LblEstado="Sin conexión"`, `btnConectar.Text="RECONECTAR"`, `LblAviso="Conexión fallida · pulsa RECONECTAR"`; log `conexión fallida`; diálogo |
+| `btnConectar.Click` | log `reintento manual`; abrir ventana (`buscando=true`, `espera=0`, `CONECTAR`, `LblEstado="Conectando…"`) + `ConnectToDeviceWithServiceAndName` |
+| `Screen1.ErrorOccurred` | si el mensaje **contiene** `not enabled` → `pedir_bluetooth()`; si no, aviso rojo `Error de conexión · mira el registro` + log `error: <mensaje>` |
+| `Notifier1.AfterChoosing` | `choice = "ACTIVAR"` → `ActivityStarter1.StartActivity()` (ajustes de Bluetooth); cualquier otra → log `bluetooth: no activado` |
+| `ActivityStarter1.AfterActivity` | al volver de los ajustes: abrir ventana (`ConnectToDeviceWithServiceAndName`) |
+| `ActivityStarter1.ActivityCanceled` | igual que `AfterActivity` |
 | `btnLog.Click` | si `logAbierto` → cerrar; si no → abrir |
 | `btnCerrar.Click` | cerrar |
 | `btnLimpiar.Click` | `registro=""` + `LblLog.Text=""` |
@@ -107,14 +119,36 @@ cabecera no se toca):
 | Abrir | `logAbierto=true`; `ArrFilas.Visible=false`; `ArrLog.Visible=true`; `btnLog.Text="CERRAR"` |
 | Cerrar | `logAbierto=false`; `ArrFilas.Visible=true`; `ArrLog.Visible=false`; `btnLog.Text="LOG"` |
 
+**Diálogos de error** (`Notifier1.ShowMessageDialog(mensaje, "Sin conexión", "ACEPTAR")`
+desde `Clock2.Timer`; el botón del diálogo solo lo cierra, para reintentar se
+usa `RECONECTAR`):
+
+| Cuándo | Mensaje |
+|---|---|
+| `espera >= 4` | `Tiempo agotado (20 s): no se encontró el tablero «Derbie». Revisa que el Bluetooth esté encendido, que el tablero esté encendido y cerca, y que la app tenga el permiso de Dispositivos cercanos. Pulsa RECONECTAR para volver a intentarlo.` |
+| `ConnectionFailed` | `El tablero «Derbie» no respondió a la conexión (8 s). Puede estar apagado, fuera de rango o conectado a otro teléfono (o a «ultron listen»). Pulsa RECONECTAR para volver a intentarlo.` |
+
+**Bluetooth apagado** (`pedir_bluetooth`, desde `Screen1.ErrorOccurred` cuando el
+mensaje contiene `not enabled`): `buscando=false`, `avisar=false`, los 12 botones
+de comando a `Enabled=false`, `LblEstado="Bluetooth apagado"`,
+`btnConectar="RECONECTAR"`, `LblAviso` visible con
+`Bluetooth apagado · actívalo para continuar`, y
+`Notifier1.ShowChooseDialog("Bluetooth está apagado. Actívalo para conectar con Derbie.",
+"Bluetooth", "ACTIVAR", "AHORA NO", false)`.
+
+**Habilitado de comandos**: `link_ui(connected, …)` pone `Enabled=connected` en
+los 11 botones y en `APAGAR`; se habilitan **solo** con `Connected` y se vuelven
+a bloquear al caer el enlace, al fallar o al apagarse el Bluetooth.
+
 **Línea de log**: prepend a `registro`
-`join(Clock1.FormatDateTime(Clock1.Now, "HH:mm:ss"), "  ", mensaje, "\n", registro)`;
+`join(Clock1.FormatTime(Clock1.Now), "  ", mensaje, "\n", registro)`;
 si `length(registro) > 1200` → `registro = segment(registro, 1, 1200)`; luego
 `LblLog.Text = registro`.
 
-**Los 11 botones**: `BtnXX.Click` → si `conectado` entonces
-`BluetoothLE1.WriteStrings(SERVICIO, RX, false, make a list ("id"))` + log `→ id enviado`;
-si no, log `→ id NO enviado (sin enlace)`.
+**Los 11 botones**: `BtnXX.Click` → escriben el id con
+`BluetoothLE1.WriteStrings(SERVICIO, RX, false, make a list ("id"))` + log
+`→ id enviado`. Solo están `Enabled` cuando `conectado=true`; el guard de
+`conectado` queda como segunda defensa (log `→ id NO enviado (sin enlace)`).
 
 | Botón | id | | Botón | id |
 |---|---|---|---|---|

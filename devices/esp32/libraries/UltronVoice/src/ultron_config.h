@@ -9,8 +9,8 @@
  *
  * CI guard: tests/test_esp32_config.py re-renders and fails on drift.
  *
- * config sha256 : 05422d46c18f6b7220f4b4decb8c6d812e53360ba4dad5afbf567927d4afb7c7
- * library version: 0.2.22  (library.properties, bumped by gen_esp32_library.py)
+ * config sha256 : dbd33e31f674565ff7f28a359454712ac84155e9de018cef8f27864fade5dc8c
+ * library version: 0.2.24  (library.properties, bumped by gen_esp32_library.py)
  * class order   : wake noise lm lb la gd gi
  * order source  : build/labels.json (export artifact)
  * window        : 5.0 s
@@ -19,8 +19,8 @@
 #ifndef ULTRON_CONFIG_H
 #define ULTRON_CONFIG_H
 
-#define ULTRON_CONFIG_SHA256 "05422d46c18f6b7220f4b4decb8c6d812e53360ba4dad5afbf567927d4afb7c7"
-#define ULTRON_LIBRARY_VERSION "0.2.22"
+#define ULTRON_CONFIG_SHA256 "dbd33e31f674565ff7f28a359454712ac84155e9de018cef8f27864fade5dc8c"
+#define ULTRON_LIBRARY_VERSION "0.2.24"
 #define ULTRON_CLASS_ORDER_SOURCE "build/labels.json (export artifact)"
 
 /* Frozen class order — the model's output index mapping (spec 002 TD-012). */
@@ -30,7 +30,7 @@ static const char *const ULTRON_CLASS_NAMES[ULTRON_NUM_CLASSES] = {"wake", "nois
 /* Wake stage (FR-001: wake >= threshold + margin). */
 #define ULTRON_WAKE_CLASS 0
 #define ULTRON_NOISE_CLASS 1
-#define ULTRON_WAKE_THRESHOLD 0.9f
+#define ULTRON_WAKE_THRESHOLD 0.7f
 #define ULTRON_WAKE_MARGIN 0.2f
 
 /* Command window (FR-002 / FR-004): 5 s, milliseconds on device. */
@@ -51,7 +51,7 @@ static const struct {
         "gd",
         "GD",
         5,
-        0.9f,
+        0.7f,
         0.2f,
         "blink_45s",
         "gd",
@@ -60,7 +60,7 @@ static const struct {
         "gi",
         "GI",
         6,
-        0.9f,
+        0.7f,
         0.2f,
         "blink_45s",
         "gi",
@@ -69,7 +69,7 @@ static const struct {
         "la",
         "LA",
         4,
-        0.9f,
+        0.7f,
         0.2f,
         "steady",
         "la,lb,lm",
@@ -78,7 +78,7 @@ static const struct {
         "lb",
         "LB",
         3,
-        0.9f,
+        0.7f,
         0.2f,
         "steady",
         "lb",
@@ -87,7 +87,7 @@ static const struct {
         "lm",
         "LM",
         2,
-        0.9f,
+        0.7f,
         0.2f,
         "steady",
         "lm",

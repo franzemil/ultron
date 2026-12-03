@@ -2,26 +2,26 @@
   "commands": {
     "gd": {
       "margin": 0.2,
-      "threshold": 0.9
+      "threshold": 0.7
     },
     "gi": {
       "margin": 0.2,
-      "threshold": 0.9
+      "threshold": 0.7
     },
     "la": {
       "margin": 0.2,
-      "threshold": 0.9
+      "threshold": 0.7
     },
     "lb": {
       "margin": 0.2,
-      "threshold": 0.9
+      "threshold": 0.7
     },
     "lm": {
       "margin": 0.2,
-      "threshold": 0.9
+      "threshold": 0.7
     }
   },
   "margin_wake": 0.2,
-  "wake": 0.9,
+  "wake": 0.7,
   "window_s": 5.0
 }

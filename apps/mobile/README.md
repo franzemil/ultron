@@ -31,10 +31,13 @@ Lo que hay aquí:
 
 - **Auto-conexión** al abrir: busca el dispositivo que anuncia el servicio NUS
   con el nombre `Derbie`. No hay pantalla de escaneo.
-- **Reintento cada 5 s** mientras no haya enlace (`Clock1.Timer`).
+- **Ventana de 20 s**: reintenta cada 5 s; si no hay enlace, avisa con el motivo
+  y deja el botón `RECONECTAR` (`Clock1.Timer` + `Notifier1`).
 - **Punto verde** siempre visible; pasa a gris al caer el enlace. El botón
   `CONECTAR` solo existe cuando no hay conexión.
-- **11 botones** del registro (`model/registry.json`) + `APAGAR`.
+- **11 botones** del registro (`model/registry.json`) + `APAGAR`, **bloqueados
+  hasta que haya enlace** (`Enabled=false`): no se puede mandar nada sin
+  conexión.
 - **Padding global** de 12/14 px (`mockup.html`), hecho con Labels espaciadores:
   App Inventor no tiene propiedad de padding.
 - La cabecera muestra el comando activo según lo que **notifica el tablero**, no
@@ -54,7 +57,7 @@ hora `HH:mm:ss` y lo más nuevo va arriba:
 | `20:41:05  → lb NO enviado (sin enlace)` | botón pulsado **sin** enlace: no se escribió nada |
 | `20:41:05  ← la (Luz alta)` | id notificado por el tablero |
 | `20:41:05  ← xx (desconocido)` | el tablero notificó algo fuera del registro |
-| `enlace establecido` / `enlace caído` / `conexión fallida` | eventos del enlace |
+| `enlace establecido` / `enlace caído` / `conexión fallida` / `tiempo agotado (20 s)` | eventos del enlace y del timeout |
 | `app iniciada` | abrir la app |
 
 El registro vive en memoria: se borra al cerrar la app (no usa TinyDB) y
@@ -62,6 +65,60 @@ descarta lo viejo pasados ~1200 caracteres para no crecer sin límite.
 
 Como los botones ahora consultan el estado del enlace, pulsar sin conexión ya no
 escribe en el vacío: la línea `NO enviado` es la prueba.
+
+## Si no conecta
+
+La app no se queda en `Conectando…` para siempre. Hay dos capas:
+
+| Capa | Cuándo | Qué pasa |
+|---|---|---|
+| `ConnectionTimeout = 8 s` (extensión BLE) | el tablero aparece pero no completa el enlace | evento `ConnectionFailed` → aviso |
+| Ventana de 20 s (4 ticks de 5 s) | el tablero ni siquiera aparece en el escaneo | `espera` llega a 4 → aviso |
+
+En los dos casos se abre un diálogo con el motivo, la cabecera queda en
+`Sin respuesta` o `Sin conexión`, y el botón de la cabecera pasa a
+**RECONECTAR** (abre una ventana nueva). El bucle deja de intentar solo: no
+martilla la radio hasta que tú lo pidas.
+
+Además del diálogo queda un **aviso rojo** debajo de la cabecera
+(`Sin respuesta en 20 s · pulsa RECONECTAR`), y mientras corre la ventana el
+estado cuenta `Conectando… (1/4)`, `(2/4)`… Ese aviso es independiente de
+`Notifier1`: si el diálogo fallara, el motivo y el botón siguen a la vista.
+
+| Motivo | Texto del diálogo |
+|---|---|
+| Tiempo agotado | no se encontró `Derbie`: revisa que el **Bluetooth** esté encendido, la distancia y el permiso de **Dispositivos cercanos** |
+| Conexión fallida | el tablero no respondió en 8 s: puede estar apagado, fuera de rango o conectado a otro teléfono (o a `ultron listen`) |
+
+Ambos quedan también en el registro (`tiempo agotado (20 s)`,
+`conexión fallida`, `reintento manual`), así que se pueden revisar después de
+cerrar el diálogo.
+
+Si el aviso de tiempo agotado sale siempre, el problema está del lado del
+tablero: el sketch debe anunciar **el nombre y el UUID del servicio NUS**
+(`docs/firmware.md`), no solo el nombre. `ConnectToDeviceWithServiceAndName`
+busca por ambos.
+
+## Bluetooth apagado
+
+La app **no se queda intentando** si el teléfono tiene el Bluetooth apagado.
+La extensión BLE informa el caso por `Screen1.ErrorOccurred` (mensaje
+`BluetoothLE is not enabled!`) y además lanza el diálogo del sistema para
+activarlo. La app lo intercepta:
+
+- Deja de reintentar (`buscando=false`), **deshabilita los 11 comandos y
+  APAGAR** (`Enabled=false`), pone la cabecera en `Bluetooth apagado` y el aviso
+  rojo `Bluetooth apagado · actívalo para continuar`.
+- Pregunta con dos botones:
+  - **ACTIVAR** → abre los **ajustes de Bluetooth** del teléfono
+    (`ActivityStarter1`, `android.settings.BLUETOOTH_SETTINGS`). Al volver se
+    reintenta la conexión automáticamente.
+  - **AHORA NO** → la app se queda bloqueada. Solo `RECONECTAR` (que vuelve a
+    preguntar) la reanuda.
+
+Los comandos se habilitan **solo** con `Connected`; cualquier caída o fallo los
+vuelve a bloquear. Así un toque accidental no manda nada mientras no hay enlace
+ni Bluetooth.
 
 ## Protocolo
 

@@ -14,6 +14,11 @@ dataset/
 build/
 *.onnx
 *.tflite
+*.apk
+
+# android
+apps/derbie-android/local.properties
+apps/derbie-android/.gradle/
 
 # os noise
 .DS_Store

@@ -221,6 +221,38 @@
 
   .logbody { flex: 1; min-height: 0; overflow-y: auto; }
 
+  /* ---------- error dialog ---------- */
+  .dialog {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(4, 5, 7, 0.72);
+  }
+  .dialog[hidden] { display: none; }
+
+  .dialog-card {
+    width: 100%;
+    max-width: 460px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px;
+  }
+  .dialog-card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+  .dialog-card p {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--muted);
+    white-space: pre-line;
+  }
+
+  .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
   /* ---------- toast ---------- */
   .toast {
     position: absolute;
@@ -409,6 +441,25 @@
       </div>
     </div>
 
+    <div class="dialog" id="errDialog" hidden data-ai2="Notifier · ShowMessageDialog">
+      <div class="dialog-card">
+        <h3>Sin conexión</h3>
+        <p id="errDialogMsg"></p>
+        <button class="hbtn" id="errDialogBtn">Reconectar</button>
+      </div>
+    </div>
+
+    <div class="dialog" id="btDialog" hidden data-ai2="Notifier · ShowChooseDialog">
+      <div class="dialog-card">
+        <h3>Bluetooth</h3>
+        <p>Bluetooth está apagado. Actívalo para conectar con Derbie.</p>
+        <div class="dialog-actions">
+          <button class="hbtn ghost" id="btNo">Ahora no</button>
+          <button class="hbtn" id="btYes">Activar</button>
+        </div>
+      </div>
+    </div>
+
     <div class="toast" id="toast"></div>
   </div>
 
@@ -422,7 +473,7 @@
         <button class="chip-btn" data-link="perm-denied">Sin permiso</button>
         <button class="chip-btn" data-link="connected">Conectado</button>
         <button class="chip-btn" data-link="disconnected">Desconectado</button>
-        <button class="chip-btn" data-link="error">Error</button>
+        <button class="chip-btn" data-link="error">Tiempo agotado</button>
       </div>
     </div>
 
@@ -462,6 +513,8 @@
         <tr><td>logview</td><td>VerticalArrangement · Visible = no · ocupa el lugar de rows</td></tr>
         <tr><td>padding</td><td>Labels espaciadores 12/14 (AI2 no tiene padding)</td></tr>
         <tr><td>toast</td><td>Notifier</td></tr>
+        <tr><td>error dialog</td><td>Notifier · ShowMessageDialog · motivo + RECONECTAR</td></tr>
+        <tr><td>bt dialog</td><td>Notifier · ShowChooseDialog · ACTIVAR / AHORA NO</td></tr>
         <tr><td>—</td><td>BluetoothLE · TinyDB · Clock</td></tr>
       </table>
     </div>
@@ -482,7 +535,9 @@
       <ul class="notes">
         <li><b>Landscape</b>: 11 comandos sin scroll, todo alcanzable.</li>
         <li><b>Exclusivo por grupo</b>, no global: el guiñador debe convivir con las luces.</li>
-        <li><b>Auto-conexión</b> al abrir; reintento cada 5 s.</li>
+        <li><b>Auto-conexión</b> al abrir; ventana de 20 s con reintento cada 5 s.</li>
+        <li>Sin respuesta en 20 s → <b>aviso con motivo + Reconectar</b>; deja de reintentar solo.</li>
+        <li><b>Bluetooth apagado</b> → bloquea comandos, pregunta <b>Activar / Ahora no</b>; solo se rehabilita al conectar.</li>
         <li>Punto verde siempre; <b>Conectar</b> solo sin enlace.</li>
         <li>“Apagar” no está en el registry: acción local <b>off</b>.</li>
       </ul>
@@ -518,7 +573,7 @@
     'disconnected': 'Sin conexión',
     'bt-off':       'Bluetooth apagado',
     'perm-denied':  'Falta el permiso de Dispositivos cercanos',
-    'error':        'El tablero no respondió'
+    'error':        'Sin respuesta · Reconectar'
   };
 
   var DOT = {
@@ -558,7 +613,8 @@
   function renderConn() {
     $('#dot').className = 'conn-dot ' + DOT[link];
     $('#linkBtn').style.display = (link === 'connected') ? 'none' : 'inline-block';
-    $('#linkBtn').textContent = (link === 'connecting') ? 'Cancelar' : 'Conectar';
+    $('#linkBtn').textContent =
+      (link === 'connecting') ? 'Cancelar' : (link === 'error' ? 'Reconectar' : 'Conectar');
 
     var detail = TEXT[link] || '';
     if (retryLeft > 0) {
@@ -693,6 +749,37 @@
     }, 320);
   }
 
+  // ---------- error dialog (mirrors Notifier1.ShowMessageDialog) ----------
+
+  function showErrorDialog(msg) {
+    $('#errDialogMsg').textContent = msg;
+    $('#errDialog').hidden = false;
+  }
+
+  $('#errDialogBtn').addEventListener('click', function () {
+    $('#errDialog').hidden = true;
+    connect();
+  });
+
+  // Bluetooth off: ask, then enable (simulated) or stay blocked.
+  function showBtDialog() {
+    $('#btDialog').hidden = false;
+    $('#linkBtn').textContent = 'Reconectar';
+  }
+
+  $('#btYes').addEventListener('click', function () {
+    $('#btDialog').hidden = true;
+    addLog('+ bluetooth activado (simulado)');
+    connect();
+  });
+
+  $('#btNo').addEventListener('click', function () {
+    $('#btDialog').hidden = true;
+    link = 'bt-off';
+    renderConn();
+    showLast('Bluetooth apagado · actívalo para conectar');
+  });
+
   // ---------- wiring ----------
 
   $('#linkBtn').addEventListener('click', function () {
@@ -737,8 +824,25 @@
       c.classList.add('active');
       var next = c.dataset.link;
       if (next === 'connected' || next === 'connecting') { connect(); return; }
+      if (next === 'bt-off') {
+        disconnect('bt-off');
+        stopRetry();
+        showBtDialog();
+        return;
+      }
       disconnect(next);
-      if (next === 'disconnected' || next === 'error') { startRetry(); }
+      // Timeout: the app stops trying and waits for RECONECTAR.
+      if (next === 'error') {
+        stopRetry();
+        showErrorDialog(
+          'Tiempo agotado (20 s): no se encontró el tablero «Derbie».\n\n' +
+          'Revisa que esté encendido y cerca, y que la app tenga el permiso ' +
+          'de Dispositivos cercanos.\n\n' +
+          'Pulsa Reconectar para volver a intentarlo.'
+        );
+        return;
+      }
+      if (next === 'disconnected') { startRetry(); }
     });
   });
 

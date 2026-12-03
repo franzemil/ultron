@@ -50,6 +50,8 @@ devices/esp32/
   ultron_manager/            XIAO: voice + BLE client, sends commands
   ultron_worker/             SuperMini: relays + BLE, owns state (mapa de relés en docs/firmware.md)
   batch_recorder/            device batch capture sketch
+apps/derbie-android/         native Android panel (BLE remote; fake transport for the emulator)
+apps/mobile/                 App Inventor panel (design reference + working .aia)
 dataset/                     recordings (gitignored)
 build/                       checkpoints and TFLite artifacts (gitignored)
 ```

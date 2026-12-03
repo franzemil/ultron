@@ -5,6 +5,6 @@
 #ifndef ULTRON_PROFILE_H
 #define ULTRON_PROFILE_H
 
-#include "models/profile_logmel40.h"
+#include "models/profile_mfcc13.h"
 
 #endif /* ULTRON_PROFILE_H */
